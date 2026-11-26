@@ -4,3 +4,6 @@ raw images/
 # OS / editor clutter
 .DS_Store
 Thumbs.db
+
+# Vercel CLI project link (per machine)
+.vercel/
