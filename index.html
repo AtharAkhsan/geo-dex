@@ -1,469 +1,211 @@
 <!doctype html>
-<html>
+<html lang="id">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Image AR</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c0908" />
+    <title>GeoDex · Museum Batu Mulia Nusantara</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f766e'/%3E%3Cpath d='M20 26l6-8h12l6 8-12 24z' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linejoin='round'/%3E%3Cpath d='M20 26h24M32 26v24' stroke='%23fff' stroke-width='3' fill='none'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="prefetch" href="./assets/targets/geodex.mind" />
+    <link rel="stylesheet" href="./assets/css/style.css" />
     <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
-    <style>
-      html,
-      body {
-        margin: 0;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-      }
-      #welcome-screen {
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        display: grid;
-        place-items: center;
-        padding: 24px;
-        box-sizing: border-box;
-        background: rgba(0, 0, 0, 0.5);
-        color: #fff;
-        font-family: Arial, sans-serif;
-        text-align: center;
-      }
-
-      .welcome-card {
-        width: min(100%, 420px);
-      }
-
-      .welcome-card h1 {
-        margin-bottom: 12px;
-      }
-
-      .welcome-card p {
-        line-height: 1.5;
-      }
-
-      #continue-button {
-        margin-top: 16px;
-        padding: 14px 28px;
-        border: 0;
-        border-radius: 8px;
-        background: #4caf50;
-        color: #fff;
-        font-size: 1rem;
-        cursor: pointer;
-      }
-
-      #continue-button:disabled {
-        opacity: 0.6;
-        cursor: wait;
-      }
-
-      #camera-status {
-        min-height: 1.5em;
-      }
-      #image-modal {
-        display: none;
-        position: fixed;
-        inset: 0;
-        z-index: 10001;
-        align-items: center;
-        justify-content: center;
-        background: rgba(0, 0, 0, 0.9);
-      }
-
-      #image-modal.open {
-        display: flex;
-      }
-
-      #image-modal img {
-        width: 96vw;
-        height: 92vh;
-        object-fit: contain;
-      }
-
-      #close-image-modal {
-        position: absolute;
-        top: 16px;
-        right: 20px;
-        border: 0;
-        background: transparent;
-        color: white;
-        font-size: 2rem;
-      }
-    </style>
   </head>
 
   <body>
-    <div id="welcome-screen">
-      <div class="welcome-card">
-        <h1>MUSEUM BATU MULIA NUSANTARA</h1>
-        <p>
-          Jelajahi koleksi bebatuan nusantara melalui kamera smartphone Anda.
+    <!-- AR layer: MindAR puts the camera video in this container, behind the scene. -->
+    <div id="ar-container">
+      <a-scene
+        id="ar-scene"
+        embedded
+        mindar-image="imageTargetSrc: ./assets/targets/geodex.mind; autoStart: false; uiLoading: no; uiScanning: no; uiError: no; maxTrack: 1; filterMinCF: 0.0001; filterBeta: 0.01; warmupTolerance: 2; missTolerance: 6"
+        color-space="sRGB"
+        renderer="colorManagement: true; antialias: true"
+        vr-mode-ui="enabled: false"
+        device-orientation-permission-ui="enabled: false"
+        loading-screen="enabled: false"
+      >
+        <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+      </a-scene>
+    </div>
+
+    <!-- RS-01 · Halaman utama -->
+    <main id="home" class="home">
+      <div class="home__bg" aria-hidden="true"></div>
+
+      <header class="home__top">
+        <span class="badge">Universitas Brawijaya</span>
+        <span class="badge badge--ghost">Gedung Rektorat UB</span>
+      </header>
+
+      <section class="home__hero">
+        <div class="home__icon" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 18V10a4 4 0 0 1 4-4h8M46 6h8a4 4 0 0 1 4 4v8M58 46v8a4 4 0 0 1-4 4h-8M18 58h-8a4 4 0 0 1-4-4v-8" />
+            <path d="M22 24l5-6h10l5 6-10 22z" />
+            <path d="M22 24h20M27 18l5 6 5-6M32 24v22" />
+          </svg>
+        </div>
+        <p class="eyebrow">GeoDex · WebAR Exploration</p>
+        <h1>Museum Batu Mulia Nusantara</h1>
+        <p class="lead">
+          Jelajahi koleksi batuan, permata, dan mineral nusantara langsung dari kamera smartphone kamu.
         </p>
-        <button id="continue-button" type="button">Mulai Scan</button>
-        <p id="camera-status" role="status" aria-live="polite"></p>
-        <p>Arahkan kamera ke papan nama batu pada etalase.</p>
+        <button id="start-btn" class="btn btn--primary btn--lg" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h1.6l1.2-1.8A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .8.4L16.4 6H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" /><circle cx="12" cy="12.5" r="3.5" /></svg>
+          Mulai Scan
+        </button>
+        <p id="start-status" class="start-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <ol class="steps">
+        <li><span>1</span>Pilih batu di etalase</li>
+        <li><span>2</span>Arahkan kamera ke papan nama emasnya</li>
+        <li><span>3</span>Kartu informasi muncul otomatis</li>
+      </ol>
+
+      <section class="strip" aria-labelledby="strip-title">
+        <div class="strip__head">
+          <h2 id="strip-title">Koleksi yang bisa dipindai</h2>
+          <span id="collection-count" class="strip__count"></span>
+        </div>
+        <ul id="collection-list" class="strip__list"></ul>
+        <p class="strip__hint">Ketuk koleksi untuk melihat kartunya tanpa memindai.</p>
+      </section>
+
+      <footer class="home__foot">Final Project Realitas Terkembang · Kelompok 9</footer>
+    </main>
+
+    <!-- RS-02 · HUD pemindaian -->
+    <section id="hud" class="hud" hidden>
+      <div class="hud__top">
+        <button id="status-pill" class="pill" type="button" disabled>
+          <span class="pill__dot" aria-hidden="true"></span>
+          <span id="status-text" role="status" aria-live="polite">Mendeteksi marker…</span>
+        </button>
+      </div>
+      <div id="reticle" class="reticle" aria-hidden="true">
+        <div class="reticle__frame"><i></i><i></i><i></i><i></i><span class="reticle__beam"></span></div>
+        <p class="reticle__hint">
+          Arahkan kamera ke <b>papan nama emas</b> di bawah batu, lalu dekatkan sampai papan mengisi bingkai.
+          <small>Tahan HP tetap stabil &amp; hindari pantulan lampu di kaca.</small>
+        </p>
+      </div>
+    </section>
+
+    <!-- RS-03 / RS-04 · Kartu informasi 2D -->
+    <section id="card" class="card" role="dialog" aria-labelledby="card-title" hidden>
+      <header class="card__head">
+        <div class="card__titles">
+          <p id="card-eyebrow" class="card__eyebrow"></p>
+          <h2 id="card-title"></h2>
+          <p id="card-sub" class="card__sub"></p>
+        </div>
+        <button id="card-x" class="icon-btn" type="button" aria-label="Tutup kartu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </header>
+
+      <div id="gallery" class="gallery">
+        <div id="gallery-bg" class="gallery__bg" aria-hidden="true"></div>
+        <img id="gallery-img" class="gallery__img" alt="" draggable="false" />
+        <span id="gallery-count" class="gallery__count"></span>
+        <button id="gallery-prev" class="gallery__nav gallery__nav--prev" type="button" aria-label="Gambar sebelumnya">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <button id="gallery-next" class="gallery__nav gallery__nav--next" type="button" aria-label="Gambar berikutnya">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
+        <p id="gallery-caption" class="gallery__caption"></p>
+        <button id="gallery-zoom" class="gallery__zoom" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5M10.5 8v5M8 10.5h5" /></svg>
+          Zoom
+        </button>
+      </div>
+
+      <div id="card-body" class="card__body" tabindex="0">
+        <dl id="card-facts" class="facts"></dl>
+        <div id="card-text" class="card__text"></div>
+      </div>
+
+      <div id="audio-bar" class="audio" hidden>
+        <button id="audio-toggle" class="audio__btn" type="button" aria-label="Putar narasi">
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>
+          <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+        </button>
+        <div class="audio__meta">
+          <div class="audio__row">
+            <span id="audio-label">Narasi Audio</span>
+            <span id="audio-time" class="audio__time">0:00 / 0:00</span>
+          </div>
+          <div class="audio__track"><span id="audio-progress"></span></div>
+        </div>
+      </div>
+
+      <footer class="card__actions">
+        <button id="btn-zoom" class="btn btn--primary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5M10.5 8v5M8 10.5h5" /></svg>
+          Zoom Gambar
+        </button>
+        <button id="btn-audio" class="btn btn--primary" type="button">
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>
+          <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+          <span id="btn-audio-label">Narasi Audio</span>
+        </button>
+        <button id="btn-close" class="btn btn--light" type="button">Tutup</button>
+      </footer>
+    </section>
+
+    <!-- RS-05 · Tampilan detail visual (zoom) -->
+    <section id="zoom" class="zoom" role="dialog" aria-labelledby="zoom-title" hidden>
+      <header class="zoom__head">
+        <div>
+          <h2 id="zoom-title"></h2>
+          <p>Tampilan Detail Visual · cubit atau ketuk dua kali untuk memperbesar</p>
+        </div>
+        <button id="zoom-x" class="icon-btn icon-btn--dark" type="button" aria-label="Tutup kartu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </header>
+      <div id="zoom-stage" class="zoom__stage">
+        <img id="zoom-img" alt="" draggable="false" />
+      </div>
+      <div class="zoom__controls">
+        <div class="zoom__scale">
+          <button id="zoom-out" type="button" aria-label="Perkecil">−</button>
+          <span id="zoom-level" aria-live="polite">1.0x</span>
+          <button id="zoom-in" type="button" aria-label="Perbesar">+</button>
+        </div>
+        <button id="zoom-close" class="btn btn--primary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          Tutup Zoom
+        </button>
+      </div>
+    </section>
+
+    <!-- KF-12 · Keluar dari mode pemindaian (tetap tampil di atas kartu & zoom) -->
+    <button id="exit-btn" class="exit-btn" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4M14 8l4 4-4 4M18 12H9" /></svg>
+      Keluar
+    </button>
+
+    <div id="loading" class="loading" hidden>
+      <div class="loading__box">
+        <span class="spinner" aria-hidden="true"></span>
+        <p id="loading-text" role="status">Menyiapkan kamera…</p>
       </div>
     </div>
-    <div id="image-modal">
-      <button id="close-image-modal" type="button" aria-label="Close">×</button>
-      <img src="./images/fosilkayu/fosil_kayu_1.png" alt="Fosil kayu" />
-    </div>
-    <canvas id="card-canvas" width="900" height="1200" hidden></canvas>
-    <a-scene
-      mindar-image="imageTargetSrc: ./images/fosilkayu/fosilkayu2.mind; autoStart: true; filterMinCF: 0.0001; filterBeta: 1;"
-      embedded
-      color-space="sRGB"
-      renderer="colorManagement: true"
-      vr-mode-ui="enabled: false"
-      device-orientation-permission-ui="enabled: false"
-    >
-      <a-assets>
-        <img id="exhibit-photo-1" src="./images/fosilkayu/fosil_kayu_1.png" />
-        <img id="exhibit-photo-2" src="./images/fosilkayu/fosil_kayu_2.png" />
-        <img id="exhibit-photo-3" src="./images/fosilkayu/fosil_kayu_3.png" />
-      </a-assets>
-      <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
 
-      <a-entity mindar-image-target="targetIndex: 0">
-        <a-entity id="target-card">
-          <a-plane
-            id="card-panel"
-            position="0 0 0.05"
-            width="1.2"
-            height="1.6"
-            material="shader: flat; color: #ffffff"
-          ></a-plane>
-        </a-entity>
-      </a-entity>
-    </a-scene>
-    <script>
-      document
-        .querySelector("#continue-button")
-        .addEventListener("click", () => {
-          document.querySelector("#welcome-screen").style.display = "none";
-        });
-
-      const sceneEl = document.querySelector("a-scene");
-      const imageModal = document.querySelector("#image-modal");
-      const targetEl = document.querySelector("[mindar-image-target]");
-      const targetCard = document.querySelector("#target-card");
-      const cardPanel = document.querySelector("#card-panel");
-      const cardCanvas = document.querySelector("#card-canvas");
-      const cardContext = cardCanvas.getContext("2d");
-      const narrationText =
-        "Fosil kayu adalah sisa kayu purba yang telah mengalami proses fosilisasi. Jelajahi detail koleksi melalui foto-foto yang tersedia.";
-      const cardWidth = 1.2;
-      const cardHeight = 1.6;
-      const photos = [
-        {
-          asset: "#exhibit-photo-1",
-          url: "./images/fosilkayu/fosil_kayu_1.png",
-        },
-        {
-          asset: "#exhibit-photo-2",
-          url: "./images/fosilkayu/fosil_kayu_2.png",
-        },
-        {
-          asset: "#exhibit-photo-3",
-          url: "./images/fosilkayu/fosil_kayu_3.png",
-        },
-      ];
-      let photoIndex = 0;
-      let cardTexture;
-      let targetFound = false;
-      const modalImage = imageModal.querySelector("img");
-      const closeImageModal = () => imageModal.classList.remove("open");
-      const openImageModal = () => imageModal.classList.add("open");
-      const dismissCard = () => {
-        targetCard.setAttribute("visible", false);
-        closeImageModal();
-        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-      };
-
-      targetEl.addEventListener("targetFound", () => {
-        targetFound = true;
-        targetCard.setAttribute("visible", true);
-      });
-      targetEl.addEventListener("targetLost", () => {
-        targetFound = false;
-        targetCard.setAttribute("visible", true);
-        closeImageModal();
-        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-      });
-
-      document
-        .querySelector("#close-image-modal")
-        .addEventListener("click", closeImageModal);
-
-      function playNarration() {
-        if (!("speechSynthesis" in window)) return;
-        window.speechSynthesis.cancel();
-        const narration = new SpeechSynthesisUtterance(narrationText);
-        narration.lang = "id-ID";
-        window.speechSynthesis.speak(narration);
-      }
-
-      imageModal.addEventListener("click", (event) => {
-        if (event.target === imageModal) closeImageModal();
-      });
-
-      function roundedRect(context, x, y, width, height, radius) {
-        context.beginPath();
-        context.moveTo(x + radius, y);
-        context.arcTo(x + width, y, x + width, y + height, radius);
-        context.arcTo(x + width, y + height, x, y + height, radius);
-        context.arcTo(x, y + height, x, y, radius);
-        context.arcTo(x, y, x + width, y, radius);
-        context.closePath();
-      }
-
-      function drawPhoto(context, image, x, y, width, height) {
-        context.fillStyle = "#d7d7d7";
-        context.fillRect(x, y, width, height);
-        if (!image.complete || !image.naturalWidth || !image.naturalHeight) {
-          return;
-        }
-
-        const fitScale = Math.min(
-          width / image.naturalWidth,
-          height / image.naturalHeight,
-        );
-        const coverScale = Math.max(
-          width / image.naturalWidth,
-          height / image.naturalHeight,
-        );
-        const scale =
-          image.naturalWidth > image.naturalHeight ? coverScale : fitScale;
-        const drawWidth = image.naturalWidth * scale;
-        const drawHeight = image.naturalHeight * scale;
-        context.drawImage(
-          image,
-          x + (width - drawWidth) / 2,
-          y + (height - drawHeight) / 2,
-          drawWidth,
-          drawHeight,
-        );
-      }
-
-      function drawWrappedText(context, text, x, y, maxWidth, lineHeight) {
-        const words = text.trim().split(/\s+/);
-        let line = "";
-        for (const word of words) {
-          const nextLine = line ? `${line} ${word}` : word;
-          if (line && context.measureText(nextLine).width > maxWidth) {
-            context.fillText(line, x, y);
-            line = word;
-            y += lineHeight;
-          } else {
-            line = nextLine;
-          }
-        }
-        if (line) context.fillText(line, x, y);
-      }
-
-      function drawCard() {
-        const context = cardContext;
-        context.clearRect(0, 0, cardCanvas.width, cardCanvas.height);
-        context.save();
-        context.shadowColor = "rgba(0, 0, 0, 0.24)";
-        context.shadowBlur = 18;
-        context.shadowOffsetY = 7;
-        roundedRect(context, 8, 8, 884, 1184, 24);
-        context.fillStyle = "#ffffff";
-        context.fill();
-        context.restore();
-
-        context.save();
-        roundedRect(context, 8, 8, 884, 1184, 24);
-        context.clip();
-        context.fillStyle = "#ffffff";
-        context.fillRect(8, 8, 884, 1184);
-
-        context.fillStyle = "#222222";
-        context.font = "700 42px Arial, sans-serif";
-        context.textBaseline = "top";
-        context.fillText("FOSIL KAYU", 28, 27);
-        context.fillStyle = "#777777";
-        context.font = "24px Arial, sans-serif";
-        context.fillText("Kategori: Fosil | Asal: Nusantara", 28, 78);
-        context.fillStyle = "#777777";
-        context.font = "36px Arial, sans-serif";
-        context.textAlign = "center";
-        context.fillText("×", 850, 23);
-        context.textAlign = "left";
-
-        const photo = { x: 20, y: 148, width: 860, height: 420 };
-        context.save();
-        roundedRect(context, photo.x, photo.y, photo.width, photo.height, 20);
-        context.clip();
-        const image = document.querySelector(photos[photoIndex].asset);
-        drawPhoto(context, image, photo.x, photo.y, photo.width, photo.height);
-        context.restore();
-        context.strokeStyle = "#d8d8d8";
-        context.lineWidth = 2;
-        roundedRect(context, photo.x, photo.y, photo.width, photo.height, 20);
-        context.stroke();
-
-        context.fillStyle = "rgba(20, 20, 20, 0.72)";
-        roundedRect(context, 738, 500, 126, 52, 10);
-        context.fill();
-        context.fillStyle = "#ffffff";
-        context.font = "26px Arial, sans-serif";
-        context.textAlign = "center";
-        context.textBaseline = "middle";
-        context.fillText("⌕  Zoom", 801, 526);
-
-        context.fillStyle = "rgba(25, 25, 25, 0.48)";
-        context.beginPath();
-        context.arc(64, 358, 30, 0, Math.PI * 2);
-        context.arc(836, 358, 30, 0, Math.PI * 2);
-        context.fill();
-        context.fillStyle = "#ffffff";
-        context.font = "40px Arial, sans-serif";
-        context.fillText("‹", 64, 358);
-        context.fillText("›", 836, 358);
-
-        context.textAlign = "left";
-        context.textBaseline = "top";
-        context.fillStyle = "#ffffff";
-        context.strokeStyle = "#e5e5e5";
-        context.lineWidth = 2;
-        roundedRect(context, 20, 588, 860, 414, 14);
-        context.fill();
-        context.stroke();
-        context.save();
-        roundedRect(context, 22, 590, 856, 410, 12);
-        context.clip();
-        context.fillStyle = "#333333";
-        context.font = "30px Arial, sans-serif";
-        drawWrappedText(context, narrationText, 44, 616, 780, 42);
-        context.restore();
-
-        context.fillStyle = "#eeeeee";
-        roundedRect(context, 858, 610, 8, 370, 4);
-        context.fill();
-        context.fillStyle = "#b8b8b8";
-        roundedRect(context, 858, 610, 8, 150, 4);
-        context.fill();
-
-        const buttons = [
-          { x: 20, width: 330, label: "⌕  Zoom Gambar", fill: "#258f91" },
-          { x: 360, width: 330, label: "▶  Narasi Audio", fill: "#258f91" },
-          {
-            x: 700,
-            width: 180,
-            label: "×  Tutup",
-            fill: "#eeeeee",
-            color: "#333333",
-          },
-        ];
-        for (const button of buttons) {
-          context.fillStyle = button.fill;
-          roundedRect(context, button.x, 1040, button.width, 92, 14);
-          context.fill();
-          context.fillStyle = button.color || "#ffffff";
-          context.font =
-            button.width < 200
-              ? "28px Arial, sans-serif"
-              : "34px Arial, sans-serif";
-          context.textAlign = "center";
-          context.textBaseline = "middle";
-          context.fillText(
-            button.label,
-            button.x + button.width / 2,
-            1086,
-            button.width - 18,
-          );
-        }
-        context.restore();
-        if (cardTexture) cardTexture.needsUpdate = true;
-      }
-
-      function showPhoto(index) {
-        photoIndex = (index + photos.length) % photos.length;
-        modalImage.src = photos[photoIndex].url;
-        drawCard();
-      }
-
-      photos.forEach(({ asset, url }) => {
-        const image = document.querySelector(asset);
-        if (!image.complete) {
-          image.addEventListener("load", drawCard, { once: true });
-          image.addEventListener(
-            "error",
-            () => console.error("Could not load exhibit image:", url),
-            { once: true },
-          );
-        } else if (!image.naturalWidth) {
-          console.error("Could not load exhibit image:", url);
-        }
-      });
-
-      showPhoto(0);
-
-      const enableCardTexture = () => {
-        const mesh = cardPanel.getObject3D("mesh");
-        if (!mesh || !mesh.material) {
-          throw new Error("Could not initialize the marker card material.");
-        }
-        cardTexture = new THREE.CanvasTexture(cardCanvas);
-        cardTexture.minFilter = THREE.LinearFilter;
-        cardTexture.magFilter = THREE.LinearFilter;
-        cardTexture.generateMipmaps = false;
-        if (THREE.SRGBColorSpace) {
-          cardTexture.colorSpace = THREE.SRGBColorSpace;
-        }
-        mesh.material.map = cardTexture;
-        mesh.material.color.set("#ffffff");
-        mesh.material.transparent = true;
-        mesh.material.depthWrite = false;
-        mesh.material.needsUpdate = true;
-        drawCard();
-      };
-
-      const enableCardTaps = () => {
-        const raycaster = new THREE.Raycaster();
-        const pointer = new THREE.Vector2();
-        const panelObject = cardPanel.object3D;
-        const canvas = sceneEl.canvas;
-
-        canvas.addEventListener("pointerup", (event) => {
-          const rect = canvas.getBoundingClientRect();
-          pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-          pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-          raycaster.setFromCamera(pointer, sceneEl.camera);
-          const hit = raycaster.intersectObject(panelObject, true)[0];
-          if (!hit || !targetFound || !targetCard.object3D.visible) return;
-
-          const localPoint = panelObject.worldToLocal(hit.point.clone());
-          const x = (localPoint.x / cardWidth + 0.5) * cardCanvas.width;
-          const y = (0.5 - localPoint.y / cardHeight) * cardCanvas.height;
-
-          if ((y < 80 && x > 790) || (y >= 1040 && x >= 700)) {
-            dismissCard();
-          } else if (y >= 1040 && y <= 1132) {
-            if (x < 350) openImageModal();
-            else if (x < 700) playNarration();
-          } else if (y >= 148 && y <= 568) {
-            if (y < 490 && x < 104) showPhoto(photoIndex - 1);
-            else if (y < 490 && x > 796) showPhoto(photoIndex + 1);
-            else openImageModal();
-          }
-        });
-      };
-
-      if (sceneEl.hasLoaded) {
-        enableCardTexture();
-        enableCardTaps();
-      } else {
-        sceneEl.addEventListener(
-          "loaded",
-          () => {
-            enableCardTexture();
-            enableCardTaps();
-          },
-          { once: true },
-        );
-      }
-    </script>
+    <script src="./assets/js/collections.js"></script>
+    <script src="./assets/js/app.js"></script>
   </body>
 </html>

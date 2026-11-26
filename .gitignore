@@ -1,0 +1,6 @@
+# Original full-resolution photos (~85 MB). Keep them in the team Google Drive instead.
+raw images/
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
