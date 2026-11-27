@@ -932,12 +932,23 @@
     panelsFor(id).forEach((p) => (p.scroll = 0));
   }
 
+  // Looping animations only run while their nameplate is tracked, so the phone's
+  // main thread is free for MindAR's detection while scanning.
+  function setLive(p, on) {
+    for (const el of [p.fx, p.root, p.label]) {
+      if (!el.hasLoaded) continue;
+      if (on) el.play();
+      else el.pause();
+    }
+  }
+
   function onTargetFound(p) {
     if (state.mode !== "scanning") return;
     const id = p.id;
     const now = performance.now();
     const quickReturn = state.tracked === null && now - p.lostAt < 1200;
     state.tracked = id;
+    setLive(p, true);
     p.fx.emit("fx-in", null, false);
 
     if (state.lastDing.id !== id || now - state.lastDing.t > 4000) {
@@ -955,9 +966,31 @@
 
   function onTargetLost(p) {
     p.lostAt = performance.now();
+    setLive(p, false);
     if (state.tracked === p.id) state.tracked = null;
     updateStatus();
   }
+
+  // When the plate is aimed at the middle of the screen the panel hanging below it
+  // can run off the bottom; tell the visitor to tilt down (the panel stays anchored).
+  const panelHint = $("panel-hint");
+  const bottomPoint = new THREE.Vector3();
+  setInterval(() => {
+    let show = false;
+    if (state.mode === "scanning" && state.tracked && !state.collapsed[state.tracked] && !state.card && !state.zoomOpen) {
+      const p = visiblePanels().find((x) => x.id === state.tracked);
+      const row = p && p.target.querySelector(".part-buttons");
+      if (row && row.object3D && els.scene.camera) {
+        bottomPoint.set(0, -P.btnH / 2, 0);
+        row.object3D.localToWorld(bottomPoint);
+        bottomPoint.project(els.scene.camera);
+        const r = els.scene.canvas.getBoundingClientRect();
+        const y = r.top + ((1 - bottomPoint.y) / 2) * r.height;
+        show = y > window.innerHeight - 70;
+      }
+    }
+    if (show !== !panelHint.hidden) panelHint.hidden = !show;
+  }, 300);
 
   function updateStatus() {
     const tracked = state.tracked ? byId[state.tracked] : null;
@@ -1155,6 +1188,23 @@
 
   const arSystem = () => els.scene.systems && els.scene.systems["mindar-image-system"];
 
+  // Field-test switch: add ?hd=1 to the URL to ask the camera for 1280x720 instead of
+  // the browser default (usually 640x480). More pixels on the small nameplate, but
+  // heavier processing, so it is opt-in until it has been tried on real phones.
+  const HD = new URLSearchParams(location.search).has("hd");
+  if (HD && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (constraints) => {
+      if (constraints && constraints.video && typeof constraints.video === "object") {
+        constraints = {
+          ...constraints,
+          video: { ...constraints.video, width: { ideal: 1280 }, height: { ideal: 720 } },
+        };
+      }
+      return getUserMedia(constraints);
+    };
+  }
+
   function setMode(mode) {
     state.mode = mode;
     document.body.classList.toggle("is-ar", mode !== "home");
@@ -1210,6 +1260,10 @@
       stopAR();
       return;
     }
+    if (HD) {
+      const v = arSystem().video;
+      $("reticle-note").textContent = `Mode HD · kamera ${v.videoWidth}×${v.videoHeight}`;
+    }
     setMode("scanning");
   }
 
@@ -1241,6 +1295,7 @@
     panels.forEach((p) => {
       p.target.object3D.visible = false;
       hidePanel(p);
+      setLive(p, false);
     });
   }
 
@@ -1623,7 +1678,11 @@
     .catch(() => {})
     .then(() => panels.forEach((p) => (p.layout = null)));
 
-  const onSceneLoaded = () => bindPanelInput();
+  const onSceneLoaded = () => {
+    bindPanelInput();
+    // The scene starts every entity on load; park the AR animations until a plate is found.
+    setTimeout(() => panels.forEach((p) => setLive(p, false)), 0);
+  };
   if (els.scene.hasLoaded) onSceneLoaded();
   else els.scene.addEventListener("loaded", onSceneLoaded, { once: true });
 
