@@ -64,16 +64,36 @@
     starting: false, // MindAR start() issued, waiting for arReady / arError
     cancelStart: false, // user left while MindAR was still starting
     arRunning: false,
-    tracked: null, // collection id currently tracked by the camera
-    card: null, // collection id shown in the info card
-    cardSource: null, // "ar" | "preview"
-    photo: 0,
+    tracked: null, // collection id the camera currently sees
+    active: null, // collection id whose AR panel / narration is current
+    collapsed: {}, // collection id -> true when the user closed its AR panel
+    photo: 0, // gallery index, shared by the AR panel, reader card and zoom
+    card: null, // collection id shown in the 2D reader card
+    cardSource: null, // "preview" (from home) | "reader" (from the AR panel)
     zoomOpen: false,
-    openTimer: 0,
-    openTimerFor: null,
-    suppressUntil: {}, // collection id -> time before which detection won't auto-open it
+    narratorFor: null, // collection id the narrator is loaded with
     lastDing: { id: null, t: 0 },
   };
+
+  /* ------------------------------------------------------------------ *
+   * Content helpers
+   * ------------------------------------------------------------------ */
+
+  const splitSentences = (p) => p.match(/[^.!?]+(?:[.!?]+|$)\s*/g) || [p];
+  const prepared = {};
+
+  // Narration is spoken sentence by sentence; chunk 0 is the stone's name.
+  function prep(c) {
+    if (prepared[c.id]) return prepared[c.id];
+    const chunks = [`${c.name}.`];
+    const paras = c.description.map((p) =>
+      splitSentences(p).map((s) => {
+        chunks.push(s.trim());
+        return chunks.length - 1;
+      }),
+    );
+    return (prepared[c.id] = { chunks, paras });
+  }
 
   /* ------------------------------------------------------------------ *
    * Show / hide helpers with CSS transitions
@@ -289,38 +309,36 @@
     };
   })();
 
-  /* ------------------------------------------------------------------ *
-   * AR targets: highlight + label anchored on each nameplate
-   * ------------------------------------------------------------------ */
-
-  const targetEls = [];
-
-  function fxMarkup(c, aspect) {
-    // Marker images include a small margin, so the plate itself is a bit smaller.
-    const w = 0.93;
-    const h = aspect * 0.78;
-    const t = 0.014;
-    const line = (x, y, lw, lh) =>
-      `<a-plane position="${x} ${y} 0.002" width="${lw}" height="${lh}" material="shader: flat; color: #5eead4"></a-plane>`;
-    const labelY = -(aspect / 2 + 0.12);
-    return `
-      <a-entity class="fx" animation__in="property: scale; from: 0.85 0.85 0.85; to: 1 1 1; dur: 450; easing: easeOutBack; startEvents: fx-in">
-        <a-plane width="${w}" height="${h}" position="0 0 0.001"
-          material="shader: flat; color: #14b8a6; transparent: true; opacity: 0.12; depthWrite: false"
-          animation__pulse="property: material.opacity; from: 0.05; to: 0.22; dur: 1000; dir: alternate; loop: true; easing: easeInOutSine"></a-plane>
-        ${line(0, h / 2, w + t, t)}${line(0, -h / 2, w + t, t)}${line(-w / 2, 0, t, h)}${line(w / 2, 0, t, h)}
-        <a-plane width="0.02" height="${h}" position="${-w / 2} 0 0.003"
-          material="shader: flat; color: #ffffff; transparent: true; opacity: 0.75; depthWrite: false"
-          animation__sweep="property: position; from: ${-w / 2 + 0.02} 0 0.003; to: ${w / 2 - 0.02} 0 0.003; dur: 1500; dir: alternate; loop: true; easing: easeInOutSine"></a-plane>
-        <a-plane class="fx-label" width="0.72" height="${(0.72 * LABEL_H) / LABEL_W}" position="0 ${labelY} 0.004"
-          material="shader: flat; color: #ffffff; transparent: true; opacity: 0"></a-plane>
-      </a-entity>`;
+  function loadNarration(id) {
+    if (state.narratorFor === id) return;
+    narrator.load(prep(byId[id]).chunks);
+    state.narratorFor = id;
   }
 
-  // The floating label is drawn on a canvas so it uses the same typeface as the UI
-  // (A-Frame's bitmap text renders poorly on some GPUs).
-  const LABEL_W = 1024;
-  const LABEL_H = 272;
+  /* ------------------------------------------------------------------ *
+   * Canvas drawing helpers (textures for the AR panel)
+   * ------------------------------------------------------------------ */
+
+  const FONT = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
+  const font = (weight, size) => `${weight} ${size}px ${FONT}`;
+  const C = {
+    teal: "#0f766e",
+    gold: "#d4a73a",
+    goldSoft: "#f3d57e",
+    ink: "#1c1917",
+    ink2: "#4a4440",
+    ink3: "#857b73",
+    paper: "#fbf8f3",
+    paper2: "#f3ede4",
+    line: "#e7dfd4",
+  };
+
+  function makeCanvas(w, h) {
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    return cv;
+  }
 
   function roundedRect(g, x, y, w, h, r) {
     g.beginPath();
@@ -334,126 +352,802 @@
 
   function fitFont(g, text, weight, size, maxWidth) {
     let s = size;
-    do {
-      g.font = `${weight} ${s}px "Plus Jakarta Sans", system-ui, sans-serif`;
-      s -= 4;
-    } while (g.measureText(text).width > maxWidth && s > 24);
+    g.font = font(weight, s);
+    while (g.measureText(text).width > maxWidth && s > 16) {
+      s -= 2;
+      g.font = font(weight, s);
+    }
   }
 
-  function drawLabel(c) {
-    const cv = document.createElement("canvas");
-    cv.width = LABEL_W;
-    cv.height = LABEL_H;
-    const g = cv.getContext("2d");
-    roundedRect(g, 6, 6, LABEL_W - 12, LABEL_H - 12, 46);
+  function drawIcon(g, name, cx, cy, s, color) {
+    g.save();
+    g.strokeStyle = color;
+    g.fillStyle = color;
+    g.lineWidth = Math.max(2, s * 0.13);
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.beginPath();
+    switch (name) {
+      case "zoom":
+        g.arc(cx - s * 0.08, cy - s * 0.08, s * 0.3, 0, Math.PI * 2);
+        g.moveTo(cx + s * 0.15, cy + s * 0.15);
+        g.lineTo(cx + s * 0.42, cy + s * 0.42);
+        g.stroke();
+        break;
+      case "play":
+        g.moveTo(cx - s * 0.26, cy - s * 0.36);
+        g.lineTo(cx + s * 0.38, cy);
+        g.lineTo(cx - s * 0.26, cy + s * 0.36);
+        g.closePath();
+        g.fill();
+        break;
+      case "pause":
+        roundedRect(g, cx - s * 0.32, cy - s * 0.36, s * 0.22, s * 0.72, s * 0.06);
+        g.fill();
+        roundedRect(g, cx + s * 0.1, cy - s * 0.36, s * 0.22, s * 0.72, s * 0.06);
+        g.fill();
+        break;
+      case "book":
+        roundedRect(g, cx - s * 0.34, cy - s * 0.42, s * 0.68, s * 0.84, s * 0.1);
+        g.stroke();
+        g.beginPath();
+        for (const dy of [-0.16, 0.02, 0.2]) {
+          g.moveTo(cx - s * 0.16, cy + s * dy);
+          g.lineTo(cx + s * 0.16, cy + s * dy);
+        }
+        g.stroke();
+        break;
+      case "close":
+        g.moveTo(cx - s * 0.3, cy - s * 0.3);
+        g.lineTo(cx + s * 0.3, cy + s * 0.3);
+        g.moveTo(cx + s * 0.3, cy - s * 0.3);
+        g.lineTo(cx - s * 0.3, cy + s * 0.3);
+        g.stroke();
+        break;
+      case "prev":
+      case "next": {
+        const d = name === "prev" ? -1 : 1;
+        g.moveTo(cx - d * s * 0.14, cy - s * 0.32);
+        g.lineTo(cx + d * s * 0.18, cy);
+        g.lineTo(cx - d * s * 0.14, cy + s * 0.32);
+        g.stroke();
+        break;
+      }
+      case "tap":
+        g.arc(cx, cy, s * 0.36, 0, Math.PI * 2);
+        g.stroke();
+        g.beginPath();
+        g.arc(cx, cy, s * 0.13, 0, Math.PI * 2);
+        g.fill();
+        break;
+    }
+    g.restore();
+  }
+
+  // Marks a canvas-backed texture as changed so three.js re-uploads it.
+  function refresh(el) {
+    const mesh = el.getObject3D("mesh");
+    if (mesh && mesh.material && mesh.material.map) mesh.material.map.needsUpdate = true;
+  }
+
+  function setCanvasMaterial(el, cv) {
+    el.setAttribute("material", { shader: "flat", src: cv, transparent: true, depthWrite: false });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * AR panel: 3D content anchored to each nameplate
+   *
+   * Units: the nameplate marker is 1 unit wide, centred at the origin.
+   * Everything hangs below the plate so the real stone above stays visible.
+   * ------------------------------------------------------------------ */
+
+  // Kept compact so plate + panel fit a phone screen when the plate fills the scan frame.
+  // The whole panel is then scaled so it is about as wide as the nameplate itself.
+  const PANEL_SCALE = 0.88;
+  const P = {
+    W: 1.1, // panel width
+    photoY: -0.5, // photo frame centre
+    photoH: 0.56,
+    captionH: 0.065,
+    infoY: -1.2, // info panel centre
+    infoH: 0.74,
+    btnY: -1.67, // button row centre
+    btnH: 0.14,
+  };
+  const INFO = { W: 1024, H: Math.round((1024 * P.infoH) / P.W), pad: 46, textTop: 374, size: 38, lh: 54 };
+  INFO.textBottom = INFO.H - 34;
+  const BUTTONS = [
+    { key: "zoom", w: 0.25 },
+    { key: "audio", w: 0.29 },
+    { key: "read", w: 0.25 },
+    { key: "close", w: 0.25 },
+  ];
+  const LABEL = { W: 1024, H: 272, w: 0.72 };
+
+  const panels = []; // one per image target
+  const panelsFor = (id) => panels.filter((p) => p.id === id);
+  const visiblePanels = () => panels.filter((p) => p.target.object3D.visible);
+
+  function plateFxMarkup(aspect) {
+    // Marker images include a small margin, so the plate itself is a bit smaller.
+    const w = 0.93;
+    const h = aspect * 0.78;
+    const t = 0.014;
+    const line = (x, y, lw, lh) =>
+      `<a-plane position="${x} ${y} 0.002" width="${lw}" height="${lh}" material="shader: flat; color: #5eead4"></a-plane>`;
+    return `
+      <a-entity class="fx" animation__in="property: scale; from: 0.85 0.85 0.85; to: 1 1 1; dur: 450; easing: easeOutBack; startEvents: fx-in">
+        <a-plane width="${w}" height="${h}" position="0 0 0.001"
+          material="shader: flat; color: #14b8a6; transparent: true; opacity: 0.12; depthWrite: false"
+          animation__pulse="property: material.opacity; from: 0.05; to: 0.22; dur: 1000; dir: alternate; loop: true; easing: easeInOutSine"></a-plane>
+        ${line(0, h / 2, w + t, t)}${line(0, -h / 2, w + t, t)}${line(-w / 2, 0, t, h)}${line(w / 2, 0, t, h)}
+        <a-plane width="0.02" height="${h}" position="${-w / 2} 0 0.003"
+          material="shader: flat; color: #ffffff; transparent: true; opacity: 0.75; depthWrite: false"
+          animation__sweep="property: position; from: ${-w / 2 + 0.02} 0 0.003; to: ${w / 2 - 0.02} 0 0.003; dur: 1500; dir: alternate; loop: true; easing: easeInOutSine"></a-plane>
+      </a-entity>`;
+  }
+
+  function panelMarkup(c, aspect) {
+    const W = P.W;
+    const areaH = P.photoH - 0.04 - P.captionH; // photo area inside the frame
+    const areaY = P.photoH / 2 - 0.02 - areaH / 2;
+    const captionY = -P.photoH / 2 + 0.02 + P.captionH / 2;
+    let x = -W / 2;
+    const gap = (W - BUTTONS.reduce((s, b) => s + b.w, 0)) / (BUTTONS.length - 1);
+    const buttons = BUTTONS.map((b) => {
+      const cx = x + b.w / 2;
+      x += b.w + gap;
+      return `<a-plane class="ar-btn ar-btn-${b.key} clickable" data-action="${b.key}" width="${b.w}" height="${P.btnH}" position="${cx} 0 0"
+        animation__press="property: scale; from: 0.88 0.88 1; to: 1 1 1; dur: 260; easing: easeOutBack; startEvents: press"></a-plane>`;
+    }).join("");
+
+    return `
+      <a-entity class="panel" visible="false" scale="${PANEL_SCALE} ${PANEL_SCALE} ${PANEL_SCALE}"
+        animation__in="property: position; from: 0 0.3 0; to: 0 0 0; dur: 520; easing: easeOutCubic; startEvents: panel-in">
+        <a-entity animation__bob="property: position; from: 0 0 0; to: 0 0.014 0; dur: 2600; dir: alternate; loop: true; easing: easeInOutSine">
+
+          <a-entity class="part part-photo" position="0 ${P.photoY} 0.07" rotation="-5 0 0"
+            animation__in="property: scale; from: 1 0.02 1; to: 1 1 1; dur: 460; easing: easeOutCubic; startEvents: panel-in">
+            <a-box width="${W + 0.014}" height="${P.photoH + 0.014}" depth="0.03" position="0 0 -0.006" material="shader: flat; color: #d4a73a"></a-box>
+            <a-box width="${W}" height="${P.photoH}" depth="0.036" material="shader: flat; color: #15100d"></a-box>
+            <a-plane class="ar-photo clickable" data-action="zoom" width="${W - 0.04}" height="${areaH}" position="0 ${areaY} 0.0185"
+              material="shader: flat; color: #ffffff"></a-plane>
+            <a-plane class="ar-caption" width="${W - 0.04}" height="${P.captionH}" position="0 ${captionY} 0.019"></a-plane>
+            <a-plane class="ar-arrow clickable" data-action="prev" width="0.13" height="0.13" position="${-(W / 2 - 0.1)} ${areaY} 0.06"
+              animation__press="property: scale; from: 0.82 0.82 1; to: 1 1 1; dur: 260; easing: easeOutBack; startEvents: press"></a-plane>
+            <a-plane class="ar-arrow clickable" data-action="next" width="0.13" height="0.13" position="${W / 2 - 0.1} ${areaY} 0.06"
+              animation__press="property: scale; from: 0.82 0.82 1; to: 1 1 1; dur: 260; easing: easeOutBack; startEvents: press"></a-plane>
+          </a-entity>
+
+          <a-entity class="part part-info" position="0 ${P.infoY} 0.045"
+            animation__in="property: scale; from: 1 0.02 1; to: 1 1 1; dur: 460; delay: 130; easing: easeOutCubic; startEvents: panel-in">
+            <a-box width="${W - 0.05}" height="${P.infoH - 0.05}" depth="0.028" position="0 0 -0.002" material="shader: flat; color: #b9ab99"></a-box>
+            <a-plane class="ar-info clickable" data-action="text" width="${W}" height="${P.infoH}" position="0 0 0.013"></a-plane>
+            <a-entity class="gem" position="${W / 2 - 0.12} ${P.infoH / 2 - 0.1} 0.13"
+              animation__in="property: scale; from: 0.01 0.01 0.01; to: 1 1 1; dur: 520; delay: 380; easing: easeOutBack; startEvents: panel-in">
+              <a-octahedron radius="0.068" scale="1 1.35 1"
+                material="color: ${c.color}; emissive: ${c.color}; emissiveIntensity: 0.28; metalness: 0.35; roughness: 0.18; flatShading: true"
+                animation__spin="property: rotation; from: 0 0 0; to: 0 360 0; dur: 6000; loop: true; easing: linear"></a-octahedron>
+              <a-ring radius-inner="0.085" radius-outer="0.095" rotation="-75 0 0" position="0 -0.08 0"
+                material="shader: flat; color: #d4a73a; transparent: true; opacity: 0.8; side: double"
+                animation__spin="property: rotation; from: -75 0 0; to: -75 0 360; dur: 9000; loop: true; easing: linear"></a-ring>
+            </a-entity>
+          </a-entity>
+
+          <a-entity class="part part-buttons" position="0 ${P.btnY} 0.09"
+            animation__in="property: scale; from: 0.6 0.6 0.6; to: 1 1 1; dur: 420; delay: 250; easing: easeOutBack; startEvents: panel-in">
+            ${buttons}
+          </a-entity>
+        </a-entity>
+      </a-entity>
+
+      <a-plane class="ar-label clickable" data-action="expand" visible="false"
+        width="${LABEL.w}" height="${(LABEL.w * LABEL.H) / LABEL.W}" position="0 ${-(aspect / 2 + 0.13)} 0.02"
+        animation__in="property: scale; from: 0.7 0.7 0.7; to: 1 1 1; dur: 380; easing: easeOutBack; startEvents: label-in"></a-plane>`;
+  }
+
+  function createPanel(index, t) {
+    const c = byId[t.collection];
+    const target = document.createElement("a-entity");
+    target.setAttribute("mindar-image-target", `targetIndex: ${index}`);
+    target.innerHTML = plateFxMarkup(t.aspect) + panelMarkup(c, t.aspect);
+    els.scene.appendChild(target);
+
+    const q = (sel) => target.querySelector(sel);
+    const p = {
+      id: c.id,
+      target,
+      fx: q(".fx"),
+      root: q(".panel"),
+      parts: [...target.querySelectorAll(".part, .gem, .panel")],
+      photo: q(".ar-photo"),
+      caption: q(".ar-caption"),
+      captionCv: makeCanvas(1024, Math.round((1024 * P.captionH) / (P.W - 0.04))),
+      arrows: [...target.querySelectorAll(".ar-arrow")],
+      info: q(".ar-info"),
+      infoCv: makeCanvas(INFO.W, INFO.H),
+      buttons: {},
+      label: q(".ar-label"),
+      labelCv: makeCanvas(LABEL.W, LABEL.H),
+      clickables: [...target.querySelectorAll(".clickable")],
+      layout: null,
+      scroll: 0,
+      lostAt: 0,
+      photoSrc: null,
+      drawn: {},
+    };
+    for (const b of BUTTONS) {
+      const el = q(`.ar-btn-${b.key}`);
+      p.buttons[b.key] = { el, cv: makeCanvas(Math.round(b.w * 1000), Math.round(P.btnH * 1000)) };
+      setCanvasMaterial(el, p.buttons[b.key].cv);
+    }
+    setCanvasMaterial(p.caption, p.captionCv);
+    setCanvasMaterial(p.info, p.infoCv);
+    setCanvasMaterial(p.label, p.labelCv);
+    p.arrows.forEach((el) => {
+      const cv = makeCanvas(160, 160);
+      const g = cv.getContext("2d");
+      g.beginPath();
+      g.arc(80, 80, 74, 0, Math.PI * 2);
+      g.fillStyle = "rgba(14, 10, 9, 0.7)";
+      g.fill();
+      g.lineWidth = 4;
+      g.strokeStyle = "rgba(243, 213, 126, 0.7)";
+      g.stroke();
+      drawIcon(g, el.dataset.action, 80, 80, 74, "#ffffff");
+      setCanvasMaterial(el, cv);
+    });
+    // Fit each photo inside its frame once the texture has loaded.
+    p.photo.addEventListener("materialtextureloaded", (e) => {
+      const img = e.detail.texture && e.detail.texture.image;
+      if (!img || !img.width) return;
+      const boxW = P.W - 0.04;
+      const boxH = P.photoH - 0.04 - P.captionH;
+      const ratio = img.height / img.width;
+      const w = ratio > boxH / boxW ? boxH / ratio : boxW;
+      p.photo.setAttribute("width", w);
+      p.photo.setAttribute("height", w * ratio);
+    });
+
+    target.addEventListener("targetFound", () => onTargetFound(p));
+    target.addEventListener("targetLost", () => onTargetLost(p));
+    panels.push(p);
+    return p;
+  }
+
+  function drawLabel(p) {
+    const c = byId[p.id];
+    const g = p.labelCv.getContext("2d");
+    const { W, H } = LABEL;
+    g.clearRect(0, 0, W, H);
+    roundedRect(g, 6, 6, W - 12, H - 12, 46);
     g.fillStyle = "rgba(12, 9, 8, 0.88)";
     g.fill();
     g.lineWidth = 4;
-    g.strokeStyle = "rgba(243, 213, 126, 0.55)";
+    g.strokeStyle = "rgba(243, 213, 126, 0.6)";
     g.stroke();
-    roundedRect(g, LABEL_W * 0.34, LABEL_H - 40, LABEL_W * 0.32, 9, 4.5);
-    g.fillStyle = "#d4a73a";
-    g.fill();
-
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillStyle = "#ffffff";
-    fitFont(g, c.name.toUpperCase(), 800, 100, LABEL_W - 110);
-    g.fillText(c.name.toUpperCase(), LABEL_W / 2, 104);
-    g.fillStyle = "#f3d57e";
-    fitFont(g, c.alias, 600, 56, LABEL_W - 140);
-    g.fillText(c.alias, LABEL_W / 2, 186);
-    return cv;
+    fitFont(g, c.name.toUpperCase(), 800, 96, W - 110);
+    g.fillText(c.name.toUpperCase(), W / 2, 100);
+    g.fillStyle = C.goldSoft;
+    g.font = font(600, 50);
+    const hint = "Ketuk untuk buka info";
+    const tw = g.measureText(hint).width;
+    drawIcon(g, "tap", W / 2 - tw / 2 - 30, 188, 44, C.goldSoft);
+    g.fillText(hint, W / 2 + 26, 190);
+    refresh(p.label);
   }
 
-  function paintLabels() {
-    targetEls.forEach((el) => {
-      const plane = el.querySelector(".fx-label");
-      plane.setAttribute("material", { shader: "flat", src: drawLabel(byId[el.dataset.collection]), transparent: true, opacity: 1 });
+  function drawCaption(p) {
+    const c = byId[p.id];
+    const photo = c.images[state.photo];
+    const cv = p.captionCv;
+    const g = cv.getContext("2d");
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.fillStyle = "rgba(12, 9, 8, 0.92)";
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.textBaseline = "middle";
+    g.textAlign = "left";
+    g.fillStyle = C.goldSoft;
+    g.font = font(800, 30);
+    const count = c.images.length > 1 ? `${state.photo + 1}/${c.images.length}` : "";
+    g.fillText(count, 20, cv.height / 2 + 1);
+    const cx = count ? 20 + g.measureText(count).width + 16 : 20;
+    g.fillStyle = "#ffffff";
+    fitFont(g, photo.caption, 600, 28, 560);
+    g.fillText(photo.caption, cx, cv.height / 2 + 1);
+    g.textAlign = "right";
+    g.fillStyle = "rgba(255, 255, 255, 0.75)";
+    g.font = font(600, 26);
+    g.fillText("Ketuk foto untuk zoom", cv.width - 20, cv.height / 2 + 1);
+    drawIcon(g, "zoom", cv.width - 20 - g.measureText("Ketuk foto untuk zoom").width - 26, cv.height / 2, 30, "rgba(255,255,255,0.75)");
+    refresh(p.caption);
+  }
+
+  function renderPhoto(p) {
+    const c = byId[p.id];
+    const src = c.images[state.photo].src;
+    if (p.photoSrc !== src) {
+      p.photoSrc = src;
+      p.photo.setAttribute("material", { shader: "flat", src, color: "#ffffff" });
+    }
+    const multi = c.images.length > 1;
+    p.arrows.forEach((a) => a.setAttribute("visible", multi));
+    drawCaption(p);
+  }
+
+  function layoutText(g, c) {
+    const { chunks, paras } = prep(c);
+    g.font = font(500, INFO.size);
+    const maxW = INFO.W - INFO.pad * 2 - 26;
+    const space = g.measureText(" ").width;
+    const lines = [];
+    let y = 0;
+    for (const para of paras) {
+      let words = [];
+      let x = 0;
+      for (const k of para) {
+        for (const text of chunks[k].split(/\s+/).filter(Boolean)) {
+          const w = g.measureText(text).width;
+          if (words.length && x + w > maxW) {
+            lines.push({ y, words });
+            y += INFO.lh;
+            words = [];
+            x = 0;
+          }
+          words.push({ x, w, text, chunk: k });
+          x += w + space;
+        }
+      }
+      if (words.length) {
+        lines.push({ y, words });
+        y += INFO.lh;
+      }
+      y += INFO.lh * 0.45; // paragraph gap
+    }
+    return { lines, height: y - INFO.lh * 0.45 };
+  }
+
+  const textViewH = () => INFO.textBottom - INFO.textTop;
+  const maxScroll = (p) => Math.max(0, (p.layout ? p.layout.height : 0) - textViewH() + 12);
+
+  function drawInfo(p) {
+    const c = byId[p.id];
+    const g = p.infoCv.getContext("2d");
+    const { W, H, pad } = INFO;
+    if (!p.layout) p.layout = layoutText(g, c);
+    p.scroll = clamp(p.scroll, 0, maxScroll(p));
+
+    g.clearRect(0, 0, W, H);
+    roundedRect(g, 4, 4, W - 8, H - 8, 40);
+    g.fillStyle = C.paper;
+    g.fill();
+    g.lineWidth = 4;
+    g.strokeStyle = "rgba(212, 167, 58, 0.65)";
+    g.stroke();
+
+    // Header (the 3D crystal floats over the right side).
+    g.textAlign = "left";
+    g.textBaseline = "alphabetic";
+    g.fillStyle = C.teal;
+    g.font = font(800, 27);
+    g.fillText(`NO. ${c.no} · ${c.category.toUpperCase()}`, pad, 62);
+    g.fillStyle = C.ink;
+    fitFont(g, c.name, 800, 64, W - pad * 2 - 170);
+    g.fillText(c.name, pad, 126);
+    g.fillStyle = C.ink3;
+    g.font = font(500, 30);
+    g.fillText(c.alias, pad, 168);
+
+    // Fact chips, 2 x 2.
+    const fw = (W - pad * 2 - 16) / 2;
+    const fh = 72;
+    c.facts.forEach(([k, v], i) => {
+      const x = pad + (i % 2) * (fw + 16);
+      const y = 192 + Math.floor(i / 2) * (fh + 10);
+      roundedRect(g, x, y, fw, fh, 16);
+      g.fillStyle = C.paper2;
+      g.fill();
+      g.strokeStyle = C.line;
+      g.lineWidth = 2;
+      g.stroke();
+      g.fillStyle = C.ink3;
+      g.font = font(700, 19);
+      g.fillText(k.toUpperCase(), x + 16, y + 27);
+      g.fillStyle = C.ink;
+      fitFont(g, v, 700, 27, fw - 32);
+      g.fillText(v, x + 16, y + 58);
     });
+
+    // Scrollable description with the narrated sentence highlighted.
+    const top = INFO.textTop;
+    const bottom = INFO.textBottom;
+    g.save();
+    g.beginPath();
+    g.rect(pad - 12, top, W - pad * 2 + 24, bottom - top);
+    g.clip();
+    const reading = state.narratorFor === p.id ? narrator.chunk : -1;
+    g.textBaseline = "middle";
+    for (const line of p.layout.lines) {
+      const y = top + 24 + line.y - p.scroll;
+      if (y < top - INFO.lh || y > bottom + INFO.lh) continue;
+      if (reading > 0) {
+        const hl = line.words.filter((w) => w.chunk === reading);
+        if (hl.length) {
+          const a = hl[0];
+          const b = hl[hl.length - 1];
+          roundedRect(g, pad + a.x - 7, y - INFO.lh / 2 + 4, b.x + b.w - a.x + 14, INFO.lh - 8, 8);
+          g.fillStyle = "rgba(20, 184, 166, 0.2)";
+          g.fill();
+        }
+      }
+      g.font = font(500, INFO.size);
+      for (const w of line.words) {
+        g.fillStyle = reading > 0 && w.chunk === reading ? C.ink : C.ink2;
+        g.fillText(w.text, pad + w.x, y);
+      }
+    }
+    g.restore();
+
+    // Fades and scroll affordances.
+    const fade = (y0, y1, from, to) => {
+      const grad = g.createLinearGradient(0, y0, 0, y1);
+      grad.addColorStop(0, from);
+      grad.addColorStop(1, to);
+      g.fillStyle = grad;
+      g.fillRect(pad - 12, y0, W - pad * 2 + 24, y1 - y0);
+    };
+    const max = maxScroll(p);
+    if (p.scroll > 2) fade(top, top + 46, "rgba(251,248,243,1)", "rgba(251,248,243,0)");
+    if (p.scroll < max - 2) fade(bottom - 44, bottom, "rgba(251,248,243,0)", "rgba(251,248,243,1)");
+    if (max > 0) {
+      const trackH = bottom - top - 10;
+      const thumbH = Math.max(40, (trackH * textViewH()) / (textViewH() + max));
+      const thumbY = top + 5 + (trackH - thumbH) * (p.scroll / max);
+      roundedRect(g, W - pad + 18, top + 5, 8, trackH, 4);
+      g.fillStyle = C.line;
+      g.fill();
+      roundedRect(g, W - pad + 18, thumbY, 8, thumbH, 4);
+      g.fillStyle = "#b7aa9b";
+      g.fill();
+      if (p.scroll < 4) {
+        const hint = "Geser teks ke atas untuk membaca";
+        g.font = font(700, 24);
+        const hw = g.measureText(hint).width + 40;
+        roundedRect(g, W / 2 - hw / 2, bottom - 44, hw, 38, 19);
+        g.fillStyle = "rgba(15, 118, 110, 0.92)";
+        g.fill();
+        g.fillStyle = "#ffffff";
+        g.textAlign = "center";
+        g.fillText(hint, W / 2, bottom - 24);
+      }
+    }
+    p.drawn.reading = reading;
+    refresh(p.info);
   }
 
-  function buildTargets() {
-    targets.forEach((t, index) => {
-      const c = byId[t.collection];
-      const el = document.createElement("a-entity");
-      el.setAttribute("mindar-image-target", `targetIndex: ${index}`);
-      el.dataset.collection = c.id;
-      el.innerHTML = fxMarkup(c, t.aspect);
-      el.addEventListener("targetFound", () => onTargetFound(c.id, el));
-      el.addEventListener("targetLost", () => onTargetLost(c.id));
-      els.scene.appendChild(el);
-      targetEls.push(el);
-    });
-    // Paint once the web font is ready (or after a short wait, with the fallback font).
-    const fontReady = document.fonts
-      ? Promise.all([
-          document.fonts.load('800 100px "Plus Jakarta Sans"'),
-          document.fonts.load('600 56px "Plus Jakarta Sans"'),
-        ])
-      : Promise.resolve();
-    Promise.race([fontReady, new Promise((r) => setTimeout(r, 3000))])
-      .catch(() => {})
-      .then(paintLabels);
+  function drawButton(p, key) {
+    const b = p.buttons[key];
+    const cv = b.cv;
+    const g = cv.getContext("2d");
+    const W = cv.width;
+    const H = cv.height;
+    const mine = state.narratorFor === p.id;
+    const st = mine ? narrator.status : "idle";
+    let label = "";
+    let icon = key;
+    let bg = C.teal;
+    let fg = "#ffffff";
+    if (key === "zoom") label = "Zoom";
+    else if (key === "read") {
+      label = "Baca";
+      icon = "book";
+    } else if (key === "close") {
+      label = "Tutup";
+      bg = C.paper2;
+      fg = C.ink;
+    } else if (key === "audio") {
+      label = st === "playing" ? "Jeda" : st === "paused" ? "Lanjut" : "Narasi";
+      icon = st === "playing" ? "pause" : "play";
+      if (st === "playing") {
+        bg = C.gold;
+        fg = C.ink;
+      }
+      if (!narrator.supported) {
+        label = "Audio —";
+        bg = "#6b625b";
+      }
+    }
+    g.clearRect(0, 0, W, H);
+    // Darker lower rim gives the flat button a bit of thickness.
+    roundedRect(g, 4, 8, W - 8, H - 10, H * 0.28);
+    g.fillStyle = "rgba(0, 0, 0, 0.28)";
+    g.fill();
+    roundedRect(g, 4, 2, W - 8, H - 12, H * 0.28);
+    g.fillStyle = bg;
+    g.fill();
+    if (key === "audio" && (st === "playing" || st === "paused")) {
+      g.save();
+      roundedRect(g, 4, 2, W - 8, H - 12, H * 0.28);
+      g.clip();
+      g.fillStyle = st === "playing" ? "rgba(28, 25, 23, 0.25)" : "rgba(255, 255, 255, 0.25)";
+      g.fillRect(4, H - 24, (W - 8) * narrator.progress(), 14);
+      g.restore();
+    }
+    g.font = font(700, Math.round(H * 0.34));
+    const tw = g.measureText(label).width;
+    const is = H * 0.32;
+    const gap = H * 0.1;
+    const x0 = (W - (is + gap + tw)) / 2;
+    drawIcon(g, icon, x0 + is / 2, H / 2 - 4, is, fg);
+    g.fillStyle = fg;
+    g.textAlign = "left";
+    g.textBaseline = "middle";
+    g.fillText(label, x0 + is + gap, H / 2 - 3);
+    refresh(b.el);
   }
 
-  function onTargetFound(id, el) {
+  function renderPanel(p) {
+    renderPhoto(p);
+    drawInfo(p);
+    for (const b of BUTTONS) drawButton(p, b.key);
+    drawLabel(p);
+  }
+
+  function expandPanel(p, animate) {
+    p.label.setAttribute("visible", false);
+    p.root.setAttribute("visible", true);
+    if (animate) {
+      p.root.object3D.position.set(0, 0.3, 0);
+      p.target.querySelectorAll(".part-photo, .part-info").forEach((el) => el.object3D.scale.set(1, 0.02, 1));
+      p.target.querySelector(".part-buttons").object3D.scale.set(0.6, 0.6, 0.6);
+      p.target.querySelector(".gem").object3D.scale.set(0.01, 0.01, 0.01);
+      p.parts.forEach((el) => el.emit("panel-in", null, false));
+    }
+  }
+
+  function collapsePanel(p) {
+    p.root.setAttribute("visible", false);
+    p.label.setAttribute("visible", true);
+    p.label.emit("label-in", null, false);
+  }
+
+  function hidePanel(p) {
+    p.root.setAttribute("visible", false);
+    p.label.setAttribute("visible", false);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Tracking events
+   * ------------------------------------------------------------------ */
+
+  function activate(id) {
+    if (state.active === id) return;
+    state.active = id;
+    state.photo = 0;
+    state.collapsed = {};
+    loadNarration(id);
+    panelsFor(id).forEach((p) => (p.scroll = 0));
+  }
+
+  function onTargetFound(p) {
     if (state.mode !== "scanning") return;
-    const fx = el.querySelector(".fx");
-    if (fx) fx.emit("fx-in");
-    state.tracked = id;
-
+    const id = p.id;
     const now = performance.now();
+    const quickReturn = state.tracked === null && now - p.lostAt < 1200;
+    state.tracked = id;
+    p.fx.emit("fx-in", null, false);
+
     if (state.lastDing.id !== id || now - state.lastDing.t > 4000) {
       sfx.ding();
       if (navigator.vibrate) navigator.vibrate(35);
     }
     state.lastDing = { id, t: now };
 
-    if (!state.card && !state.zoomOpen && (state.suppressUntil[id] || 0) < now) {
-      clearTimeout(state.openTimer);
-      state.openTimerFor = id;
-      // Let the AR highlight play briefly before the card slides in.
-      state.openTimer = setTimeout(() => {
-        state.openTimerFor = null;
-        if (state.mode === "scanning" && !state.card) openCard(id, "ar");
-        else updateStatus();
-      }, 450);
-    }
+    activate(id);
+    renderPanel(p);
+    if (state.collapsed[id]) collapsePanel(p);
+    else expandPanel(p, !quickReturn); // don't replay the intro on a brief tracking flicker
     updateStatus();
   }
 
-  function onTargetLost(id) {
-    if (state.tracked === id) state.tracked = null;
+  function onTargetLost(p) {
+    p.lostAt = performance.now();
+    if (state.tracked === p.id) state.tracked = null;
     updateStatus();
   }
 
   function updateStatus() {
     const tracked = state.tracked ? byId[state.tracked] : null;
+    const active = state.active ? byId[state.active] : null;
     let text = "Mendeteksi marker…";
     let cls = "";
     let action = false;
     if (state.mode === "starting") {
       text = "Menyiapkan kamera…";
     } else if (tracked) {
-      if (state.card && state.card !== tracked.id) {
-        text = `${tracked.name} terdeteksi · ketuk untuk ganti`;
-        cls = "is-action";
-        action = true;
-      } else if (!state.card && state.openTimerFor !== tracked.id) {
-        text = `${tracked.name} terdeteksi · ketuk untuk buka`;
-        cls = "is-action";
+      cls = "is-found";
+      if (state.collapsed[tracked.id]) {
+        text = `${tracked.name} · ketuk untuk buka info`;
         action = true;
       } else {
         text = `Marker terdeteksi: ${tracked.name}`;
-        cls = "is-found";
       }
+    } else if (active && !state.collapsed[active.id]) {
+      text = `Papan ${active.name} tidak terlihat · ketuk untuk baca kartu`;
+      cls = "is-action";
+      action = true;
     }
     els.statusPill.className = `pill ${cls}`;
     els.statusPill.disabled = !action;
     els.statusText.textContent = text;
     document.body.classList.toggle("is-tracking", !!tracked);
   }
+
+  /* ------------------------------------------------------------------ *
+   * Touch interaction with the 3D panel (tap buttons, drag to scroll)
+   * ------------------------------------------------------------------ */
+
+  const ray = { caster: null, ndc: null };
+  let press = null;
+
+  function isShown(obj) {
+    for (let o = obj; o; o = o.parent) if (!o.visible) return false;
+    return true;
+  }
+
+  function entityOf(obj) {
+    for (let o = obj; o; o = o.parent) if (o.el) return o.el;
+    return null;
+  }
+
+  function pick(e) {
+    const canvas = els.scene.canvas;
+    const r = canvas.getBoundingClientRect();
+    ray.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.caster.setFromCamera(ray.ndc, els.scene.camera);
+    const meshes = [];
+    for (const p of visiblePanels()) {
+      for (const el of p.clickables) {
+        const mesh = el.getObject3D("mesh");
+        if (mesh && isShown(mesh)) meshes.push(mesh);
+      }
+    }
+    const hit = ray.caster.intersectObjects(meshes, false)[0];
+    if (!hit) return null;
+    const el = entityOf(hit.object);
+    const p = el && panels.find((x) => x.clickables.includes(el));
+    return p ? { el, p, action: el.dataset.action } : null;
+  }
+
+  // Canvas pixels of the info texture per screen pixel, for drag scrolling.
+  function infoPixelsPerScreenPixel(p) {
+    const mesh = p.info.getObject3D("mesh");
+    const camera = els.scene.camera;
+    const r = els.scene.canvas.getBoundingClientRect();
+    const toScreenY = (y) => {
+      const v = new THREE.Vector3(0, y, 0);
+      mesh.localToWorld(v);
+      v.project(camera);
+      return ((1 - v.y) / 2) * r.height;
+    };
+    const px = Math.abs(toScreenY(-P.infoH / 2) - toScreenY(P.infoH / 2)) || 1;
+    return INFO.H / px;
+  }
+
+  function runAction(action, p) {
+    const c = byId[p.id];
+    switch (action) {
+      case "prev":
+      case "next":
+        sfx.click();
+        state.photo = (state.photo + (action === "next" ? 1 : -1) + c.images.length) % c.images.length;
+        panelsFor(p.id).forEach(renderPhoto);
+        break;
+      case "zoom":
+        sfx.click();
+        openZoom(p.id);
+        break;
+      case "audio":
+        loadNarration(p.id);
+        narrator.toggle();
+        break;
+      case "read":
+        sfx.click();
+        openCard(p.id, "reader");
+        break;
+      case "close":
+        sfx.click();
+        state.collapsed[p.id] = true;
+        if (state.narratorFor === p.id) narrator.stop();
+        panelsFor(p.id).forEach((x) => x.target.object3D.visible && collapsePanel(x));
+        updateStatus();
+        break;
+      case "expand":
+        sfx.click();
+        state.collapsed[p.id] = false;
+        activate(p.id);
+        panelsFor(p.id).forEach((x) => x.target.object3D.visible && expandPanel(x, true));
+        updateStatus();
+        break;
+    }
+  }
+
+  function bindPanelInput() {
+    const canvas = els.scene.canvas;
+    ray.caster = new THREE.Raycaster();
+    ray.ndc = new THREE.Vector2();
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (state.mode !== "scanning" || state.card || state.zoomOpen) return;
+      const hit = pick(e);
+      if (!hit) return;
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      if (hit.action !== "text") hit.el.emit("press", null, false);
+      press = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        moved: false,
+        ...hit,
+        scroll0: hit.p.scroll,
+        ratio: hit.action === "text" ? infoPixelsPerScreenPixel(hit.p) : 1,
+      };
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!press || e.pointerId !== press.id) return;
+      const dy = e.clientY - press.y;
+      if (Math.hypot(e.clientX - press.x, dy) > 8) press.moved = true;
+      if (press.action === "text" && press.moved) {
+        press.p.scroll = clamp(press.scroll0 - dy * press.ratio, 0, maxScroll(press.p));
+        drawInfo(press.p);
+      }
+    });
+
+    const end = (e) => {
+      if (!press || e.pointerId !== press.id) return;
+      const done = press;
+      press = null;
+      if (e.type === "pointerup" && !done.moved && done.action !== "text") runAction(done.action, done.p);
+    };
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+
+    canvas.addEventListener(
+      "wheel",
+      (e) => {
+        if (state.mode !== "scanning" || state.card || state.zoomOpen) return;
+        const hit = pick(e);
+        if (!hit || hit.action !== "text") return;
+        e.preventDefault();
+        hit.p.scroll = clamp(hit.p.scroll + e.deltaY, 0, maxScroll(hit.p));
+        drawInfo(hit.p);
+      },
+      { passive: false },
+    );
+  }
+
+  // Keep the AR narration button and highlighted sentence in sync.
+  narrator.onChange(() => {
+    for (const p of visiblePanels()) {
+      if (p.id !== state.narratorFor) continue;
+      drawButton(p, "audio");
+      const k = narrator.chunk;
+      if (k !== p.drawn.reading) {
+        if (k > 0 && p.layout) {
+          const line = p.layout.lines.find((l) => l.words.some((w) => w.chunk === k));
+          if (line && (line.y < p.scroll || line.y + INFO.lh > p.scroll + textViewH() - 40)) {
+            p.scroll = clamp(line.y - INFO.lh * 0.5, 0, maxScroll(p));
+          }
+        }
+        drawInfo(p);
+      }
+    }
+  });
 
   /* ------------------------------------------------------------------ *
    * Start / stop AR (RS-01 → RS-02, KF-12)
@@ -544,26 +1238,28 @@
       stopCameraTracks();
     }
     state.arRunning = false;
-    targetEls.forEach((el) => (el.object3D.visible = false));
+    panels.forEach((p) => {
+      p.target.object3D.visible = false;
+      hidePanel(p);
+    });
   }
 
   function exitAR() {
     sfx.click();
-    clearTimeout(state.openTimer);
-    state.openTimerFor = null;
     closeZoom(true);
     closeCard(true);
+    narrator.stop();
     if (state.arRunning) stopAR();
     else if (state.starting) state.cancelStart = true;
     state.tracked = null;
+    state.active = null;
+    state.collapsed = {};
     setMode("home");
   }
 
   /* ------------------------------------------------------------------ *
-   * Info card (RS-03 / RS-04)
+   * 2D reader card: home preview and "Baca" from the AR panel
    * ------------------------------------------------------------------ */
-
-  const splitSentences = (p) => p.match(/[^.!?]+(?:[.!?]+|$)\s*/g) || [p];
 
   function renderCard(c) {
     els.cardEyebrow.textContent = `No. ${c.no} · ${c.category}`;
@@ -572,33 +1268,24 @@
     els.cardFacts.innerHTML = c.facts
       .map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`)
       .join("");
-
-    const chunks = [`${c.name}.`];
-    els.cardText.innerHTML = c.description
-      .map(
-        (p) =>
-          `<p>${splitSentences(p)
-            .map((s) => {
-              chunks.push(s.trim());
-              return `<span data-chunk="${chunks.length - 1}">${esc(s)}</span>`;
-            })
-            .join("")}</p>`,
-      )
+    const { chunks, paras } = prep(c);
+    els.cardText.innerHTML = paras
+      .map((para) => `<p>${para.map((k) => `<span data-chunk="${k}">${esc(chunks[k])} </span>`).join("")}</p>`)
       .join("");
-    narrator.load(chunks);
+    loadNarration(c.id);
     els.cardBody.scrollTop = 0;
   }
 
   function openCard(id, source) {
     const c = byId[id];
     if (!c) return;
-    clearTimeout(state.openTimer);
-    state.openTimerFor = null;
     closeZoom(true);
+    if (source === "preview" && state.card !== id) state.photo = 0;
     state.card = id;
     state.cardSource = source;
     renderCard(c);
-    showPhoto(0);
+    showPhoto(state.photo);
+    renderAudio();
     document.body.classList.add("has-card");
     reveal(els.card);
     updateStatus();
@@ -606,13 +1293,14 @@
 
   function closeCard(immediate) {
     if (!state.card) return;
-    if (state.cardSource === "ar") state.suppressUntil[state.card] = performance.now() + 2500;
-    narrator.stop();
+    const { card: id, cardSource: source } = state;
+    if (source === "preview") narrator.stop(); // narration keeps going when returning to AR
     closeZoom(true);
     conceal(els.card, immediate);
     state.card = null;
     state.cardSource = null;
     document.body.classList.remove("has-card");
+    if (source === "reader") panelsFor(id).forEach(renderPhoto); // gallery may have moved
     updateStatus();
   }
 
@@ -658,12 +1346,12 @@
     const dy = e.clientY - swipe.y;
     swipe = null;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) showPhoto(state.photo + (dx < 0 ? 1 : -1));
-    else if (Math.abs(dx) < 8 && Math.abs(dy) < 8) openZoom();
+    else if (Math.abs(dx) < 8 && Math.abs(dy) < 8) openZoom(state.card);
   });
   els.gallery.addEventListener("pointercancel", () => (swipe = null));
 
   function renderAudio() {
-    const st = narrator.status;
+    const st = state.card && state.narratorFor === state.card ? narrator.status : "idle";
     const playing = st === "playing";
     els.audioBar.hidden = st === "idle";
     els.audioBar.classList.toggle("is-playing", playing);
@@ -676,7 +1364,7 @@
     els.audioTime.textContent = `${fmtTime(narrator.elapsed())} / ${fmtTime(narrator.duration())}`;
 
     // Highlight the sentence being read and keep it in view.
-    const k = narrator.chunk;
+    const k = st === "idle" ? -1 : narrator.chunk;
     const current = els.cardText.querySelector(".is-reading");
     const next = k > 0 ? els.cardText.querySelector(`[data-chunk="${k}"]`) : null;
     if (current !== next) {
@@ -827,8 +1515,8 @@
   els.zoomIn.addEventListener("click", () => zoomStep(0.5));
   els.zoomOut.addEventListener("click", () => zoomStep(-0.5));
 
-  function openZoom() {
-    const c = byId[state.card];
+  function openZoom(id) {
+    const c = byId[id];
     if (!c) return;
     const photo = c.images[state.photo];
     els.zoomImg.src = photo.src;
@@ -887,19 +1575,30 @@
   });
 
   els.statusPill.addEventListener("click", () => {
-    if (state.tracked) openCard(state.tracked, "ar");
+    if (state.tracked && state.collapsed[state.tracked]) {
+      const p = visiblePanels().find((x) => x.id === state.tracked);
+      if (p) runAction("expand", p);
+    } else if (!state.tracked && state.active) {
+      openCard(state.active, "reader");
+    }
   });
 
   els.cardX.addEventListener("click", () => closeCard());
   els.btnClose.addEventListener("click", () => closeCard());
   els.galleryPrev.addEventListener("click", () => showPhoto(state.photo - 1));
   els.galleryNext.addEventListener("click", () => showPhoto(state.photo + 1));
-  els.galleryZoom.addEventListener("click", openZoom);
-  els.btnZoom.addEventListener("click", openZoom);
-  els.btnAudio.addEventListener("click", () => narrator.toggle());
+  els.galleryZoom.addEventListener("click", () => openZoom(state.card));
+  els.btnZoom.addEventListener("click", () => openZoom(state.card));
+  els.btnAudio.addEventListener("click", () => {
+    loadNarration(state.card);
+    narrator.toggle();
+  });
   els.audioToggle.addEventListener("click", () => narrator.toggle());
   els.zoomClose.addEventListener("click", () => closeZoom());
-  els.zoomX.addEventListener("click", () => closeCard());
+  els.zoomX.addEventListener("click", () => {
+    closeZoom();
+    closeCard();
+  });
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
@@ -911,7 +1610,23 @@
     if (document.hidden) narrator.pause();
   });
 
-  buildTargets();
+  targets.forEach((t, i) => createPanel(i, t));
+  // Redraw panel textures once the web font is ready (they fall back to system fonts until then).
+  const fontReady = document.fonts
+    ? Promise.all([
+        document.fonts.load(font(800, 66)),
+        document.fonts.load(font(700, 29)),
+        document.fonts.load(font(500, 38)),
+      ])
+    : Promise.resolve();
+  Promise.race([fontReady, new Promise((r) => setTimeout(r, 3000))])
+    .catch(() => {})
+    .then(() => panels.forEach((p) => (p.layout = null)));
+
+  const onSceneLoaded = () => bindPanelInput();
+  if (els.scene.hasLoaded) onSceneLoaded();
+  else els.scene.addEventListener("loaded", onSceneLoaded, { once: true });
+
   renderAudio();
   setMode("home");
 })();

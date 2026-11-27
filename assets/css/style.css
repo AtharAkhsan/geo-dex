@@ -105,6 +105,11 @@ body.is-ar #ar-container {
   height: 100%;
 }
 
+/* Taps and drags on the canvas drive the 3D panel, not page scrolling. */
+#ar-container canvas {
+  touch-action: none;
+}
+
 /* MindAR's own overlays are replaced by GeoDex's HUD. */
 .mindar-ui-overlay {
   display: none !important;
@@ -534,7 +539,7 @@ body.is-ar .home {
 
 .reticle {
   position: absolute;
-  top: 46%;
+  top: 22%;
   left: 50%;
   width: min(84vw, 420px);
   transform: translate(-50%, -50%);

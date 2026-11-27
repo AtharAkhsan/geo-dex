@@ -14,6 +14,7 @@
  * target compiler, and add an entry below.
  *
  * `aspect` is the marker image's height / width; it sizes the AR highlight.
+ * `color` tints the spinning 3D crystal on the collection's AR panel.
  */
 (function () {
   const dir = (id) => `./assets/collections/${id}`;
@@ -26,6 +27,7 @@
   const collections = [
     {
       id: "fosil-kayu",
+      color: "#9a6b45",
       no: "11",
       name: "Fosil Kayu",
       alias: "Wood Fossil · Petrified Wood",
@@ -50,6 +52,7 @@
     },
     {
       id: "agate",
+      color: "#cfe0ea",
       no: "08",
       name: "Agate",
       alias: "Batu Akik",
@@ -69,6 +72,7 @@
     },
     {
       id: "serpentine",
+      color: "#b5c46e",
       no: "101",
       name: "Serpentine",
       alias: "Serpentin",
@@ -88,6 +92,7 @@
     },
     {
       id: "chalcedony",
+      color: "#e9d6a8",
       no: "46",
       name: "Chalcedony",
       alias: "Kalsedon",
@@ -107,6 +112,7 @@
     },
     {
       id: "dolomite",
+      color: "#efe8dc",
       no: "23",
       name: "Dolomite",
       alias: "Dolomit",
@@ -126,6 +132,7 @@
     },
     {
       id: "red-jasper",
+      color: "#c0463a",
       no: "90",
       name: "Red Jasper",
       alias: "Jasper Merah",
@@ -145,6 +152,7 @@
     },
     {
       id: "black-obsidian",
+      color: "#2b2a33",
       no: "81",
       name: "Black Obsidian",
       alias: "Obsidian Hitam",
@@ -164,6 +172,7 @@
     },
     {
       id: "marmer",
+      color: "#eadfe4",
       no: "60",
       name: "Marmer",
       alias: "Marble · Pualam",
@@ -183,6 +192,7 @@
     },
     {
       id: "blue-opal",
+      color: "#4d86c6",
       no: "42",
       name: "Blue Opal",
       alias: "Opal Biru",
@@ -202,6 +212,7 @@
     },
     {
       id: "kecubung",
+      color: "#9a5fe0",
       no: "33",
       name: "Kecubung",
       alias: "Amethyst",

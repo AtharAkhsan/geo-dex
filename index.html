@@ -35,6 +35,8 @@
         loading-screen="enabled: false"
       >
         <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+        <a-entity light="type: ambient; intensity: 0.9"></a-entity>
+        <a-entity light="type: directional; intensity: 1.4" position="0.6 1 1.2"></a-entity>
       </a-scene>
     </div>
 
@@ -70,7 +72,7 @@
       <ol class="steps">
         <li><span>1</span>Pilih batu di etalase</li>
         <li><span>2</span>Arahkan kamera ke papan nama emasnya</li>
-        <li><span>3</span>Kartu informasi muncul otomatis</li>
+        <li><span>3</span>Panel info AR muncul di bawah papan</li>
       </ol>
 
       <section class="strip" aria-labelledby="strip-title">
@@ -97,6 +99,7 @@
         <div class="reticle__frame"><i></i><i></i><i></i><i></i><span class="reticle__beam"></span></div>
         <p class="reticle__hint">
           Arahkan kamera ke <b>papan nama emas</b> di bawah batu, lalu dekatkan sampai papan mengisi bingkai.
+          Panel info akan muncul di bawah papan.
           <small>Tahan HP tetap stabil &amp; hindari pantulan lampu di kaca.</small>
         </p>
       </div>
