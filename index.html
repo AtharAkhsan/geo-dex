@@ -27,7 +27,7 @@
       <a-scene
         id="ar-scene"
         embedded
-        mindar-image="imageTargetSrc: ./assets/targets/geodex.mind; autoStart: false; uiLoading: no; uiScanning: no; uiError: no; maxTrack: 1; filterMinCF: 0.0001; filterBeta: 0.01; warmupTolerance: 2; missTolerance: 6"
+        mindar-image="imageTargetSrc: ./assets/targets/geodex.mind; autoStart: false; uiLoading: no; uiScanning: no; uiError: no; maxTrack: 1; filterMinCF: 1; filterBeta: 0; warmupTolerance: 2; missTolerance: 10"
         color-space="sRGB"
         renderer="colorManagement: true; antialias: true"
         vr-mode-ui="enabled: false"
@@ -141,6 +141,10 @@
       <div id="card-body" class="card__body" tabindex="0">
         <dl id="card-facts" class="facts"></dl>
         <div id="card-text" class="card__text"></div>
+        <section class="trivia" aria-labelledby="trivia-title">
+          <h3 id="trivia-title">Fun Fact</h3>
+          <dl id="card-trivia"></dl>
+        </section>
       </div>
 
       <div id="audio-bar" class="audio" hidden>
@@ -212,6 +216,7 @@
     </div>
 
     <script src="./assets/js/collections.js"></script>
+    <script src="./assets/js/steady.js"></script>
     <script src="./assets/js/app.js"></script>
   </body>
 </html>

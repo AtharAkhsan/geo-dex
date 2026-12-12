@@ -920,6 +920,43 @@ body:not(.is-ar).has-card .home {
   margin-top: 10px;
 }
 
+.trivia {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+}
+
+.trivia h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.trivia dt {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--teal-700);
+}
+
+.trivia dd {
+  margin: 2px 0 10px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.trivia dd:last-child {
+  margin-bottom: 0;
+}
+
+.trivia small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
 .card__text span {
   border-radius: 4px;
   transition: background-color 0.25s ease, color 0.25s ease;

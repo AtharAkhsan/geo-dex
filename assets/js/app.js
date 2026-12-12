@@ -31,6 +31,7 @@
     cardBody: $("card-body"),
     cardFacts: $("card-facts"),
     cardText: $("card-text"),
+    cardTrivia: $("card-trivia"),
     gallery: $("gallery"),
     galleryBg: $("gallery-bg"),
     galleryImg: $("gallery-img"),
@@ -67,6 +68,7 @@
     tracked: null, // collection id the camera currently sees
     active: null, // collection id whose AR panel / narration is current
     collapsed: {}, // collection id -> true when the user closed its AR panel
+    page: "info", // AR panel tab: "info" | "fact"
     photo: 0, // gallery index, shared by the AR panel, reader card and zoom
     card: null, // collection id shown in the 2D reader card
     cardSource: null, // "preview" (from home) | "reader" (from the AR panel)
@@ -449,12 +451,12 @@
     photoY: -0.5, // photo frame centre
     photoH: 0.56,
     captionH: 0.065,
-    infoY: -1.2, // info panel centre
-    infoH: 0.74,
-    btnY: -1.67, // button row centre
+    infoY: -1.235, // info panel centre
+    infoH: 0.81,
+    btnY: -1.74, // button row centre
     btnH: 0.14,
   };
-  const INFO = { W: 1024, H: Math.round((1024 * P.infoH) / P.W), pad: 46, textTop: 374, size: 38, lh: 54 };
+  const INFO = { W: 1024, H: Math.round((1024 * P.infoH) / P.W), pad: 46, textTop: 440, size: 38, lh: 54 };
   INFO.textBottom = INFO.H - 34;
   const BUTTONS = [
     { key: "zoom", w: 0.25 },
@@ -462,6 +464,12 @@
     { key: "read", w: 0.25 },
     { key: "close", w: 0.25 },
   ];
+  // Tab buttons inside the info panel; x/y/w/h in pixels of the info texture.
+  const TABS = [
+    { page: "info", label: "Info", x: 46, w: 458 },
+    { page: "fact", label: "Fun Fact", x: 520, w: 458 },
+  ];
+  const TAB = { y: 188, h: 62 };
   const LABEL = { W: 1024, H: 272, w: 0.72 };
 
   const panels = []; // one per image target
@@ -494,6 +502,12 @@
     const captionY = -P.photoH / 2 + 0.02 + P.captionH / 2;
     let x = -W / 2;
     const gap = (W - BUTTONS.reduce((s, b) => s + b.w, 0)) / (BUTTONS.length - 1);
+    const px = W / INFO.W; // panel units per texture pixel
+    const tabs = TABS.map(
+      (t) => `<a-plane class="ar-tab clickable" data-action="tab-${t.page}" width="${t.w * px}" height="${TAB.h * px}"
+        position="${(t.x + t.w / 2) * px - W / 2} ${P.infoH / 2 - (TAB.y + TAB.h / 2) * px} 0.035"
+        animation__press="property: scale; from: 0.92 0.92 1; to: 1 1 1; dur: 260; easing: easeOutBack; startEvents: press"></a-plane>`,
+    ).join("");
     const buttons = BUTTONS.map((b) => {
       const cx = x + b.w / 2;
       x += b.w + gap;
@@ -504,7 +518,7 @@
     return `
       <a-entity class="panel" visible="false" scale="${PANEL_SCALE} ${PANEL_SCALE} ${PANEL_SCALE}"
         animation__in="property: position; from: 0 0.3 0; to: 0 0 0; dur: 520; easing: easeOutCubic; startEvents: panel-in">
-        <a-entity animation__bob="property: position; from: 0 0 0; to: 0 0.014 0; dur: 2600; dir: alternate; loop: true; easing: easeInOutSine">
+        <a-entity>
 
           <a-entity class="part part-photo" position="0 ${P.photoY} 0.07" rotation="-5 0 0"
             animation__in="property: scale; from: 1 0.02 1; to: 1 1 1; dur: 460; easing: easeOutCubic; startEvents: panel-in">
@@ -523,6 +537,7 @@
             animation__in="property: scale; from: 1 0.02 1; to: 1 1 1; dur: 460; delay: 130; easing: easeOutCubic; startEvents: panel-in">
             <a-box width="${W - 0.05}" height="${P.infoH - 0.05}" depth="0.028" position="0 0 -0.002" material="shader: flat; color: #b9ab99"></a-box>
             <a-plane class="ar-info clickable" data-action="text" width="${W}" height="${P.infoH}" position="0 0 0.013"></a-plane>
+            ${tabs}
             <a-entity class="gem" position="${W / 2 - 0.12} ${P.infoH / 2 - 0.1} 0.13"
               animation__in="property: scale; from: 0.01 0.01 0.01; to: 1 1 1; dur: 520; delay: 380; easing: easeOutBack; startEvents: panel-in">
               <a-octahedron radius="0.068" scale="1 1.35 1"
@@ -567,6 +582,9 @@
       info: q(".ar-info"),
       infoCv: makeCanvas(INFO.W, INFO.H),
       buttons: {},
+      tabs: {},
+      steady: new PoseSteadier(),
+      steadyMatrix: new THREE.Matrix4(),
       label: q(".ar-label"),
       labelCv: makeCanvas(LABEL.W, LABEL.H),
       clickables: [...target.querySelectorAll(".clickable")],
@@ -580,6 +598,11 @@
       const el = q(`.ar-btn-${b.key}`);
       p.buttons[b.key] = { el, cv: makeCanvas(Math.round(b.w * 1000), Math.round(P.btnH * 1000)) };
       setCanvasMaterial(el, p.buttons[b.key].cv);
+    }
+    for (const t of TABS) {
+      const el = q(`.ar-tab[data-action="tab-${t.page}"]`);
+      p.tabs[t.page] = { el, cv: makeCanvas(t.w, TAB.h) };
+      setCanvasMaterial(el, p.tabs[t.page].cv);
     }
     setCanvasMaterial(p.caption, p.captionCv);
     setCanvasMaterial(p.info, p.infoCv);
@@ -741,12 +764,19 @@
     g.font = font(500, 30);
     g.fillText(c.alias, pad, 168);
 
+    if (state.page === "fact") {
+      drawTrivia(g, c);
+      p.drawn.reading = state.narratorFor === p.id ? narrator.chunk : -1;
+      refresh(p.info);
+      return;
+    }
+
     // Fact chips, 2 x 2.
     const fw = (W - pad * 2 - 16) / 2;
     const fh = 72;
     c.facts.forEach(([k, v], i) => {
       const x = pad + (i % 2) * (fw + 16);
-      const y = 192 + Math.floor(i / 2) * (fh + 10);
+      const y = 264 + Math.floor(i / 2) * (fh + 10);
       roundedRect(g, x, y, fw, fh, 16);
       g.fillStyle = C.paper2;
       g.fill();
@@ -889,7 +919,88 @@
     refresh(b.el);
   }
 
+  function wrapText(g, text, maxW) {
+    const lines = [];
+    let line = "";
+    for (const word of text.split(" ")) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && g.measureText(next).width > maxW) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    return [...lines, line];
+  }
+
+  const triviaRows = (c) => [
+    ["Kisaran harga", c.trivia.price, `Sumber: ${c.trivia.priceSource}`],
+    ["Asal batu / mineral", c.trivia.origin, ""],
+    ["Tahukah kamu?", c.trivia.fact, ""],
+  ];
+
+  // "Fun Fact" tab: price, where the stone comes from, and one surprising fact.
+  function drawTrivia(g, c) {
+    const { pad } = INFO;
+    const top = TAB.y + TAB.h + 22;
+    const maxW = INFO.W - pad * 2 - 34;
+    const space = INFO.H - 30 - top;
+    let size = 36;
+    let rows;
+    let used;
+    do {
+      size -= 1;
+      g.font = font(600, size);
+      rows = triviaRows(c).map(([title, text, note]) => ({ title, note, lines: wrapText(g, text, maxW) }));
+      used = rows.reduce((h, r) => h + 36 + r.lines.length * size * 1.3 + (r.note ? 30 : 0), 0);
+    } while (used > space - 28 && size > 22);
+
+    const gap = Math.min(26, (space - used) / 2);
+    let y = top;
+    g.textAlign = "left";
+    g.textBaseline = "top";
+    rows.forEach((r) => {
+      const h = 36 + r.lines.length * size * 1.3 + (r.note ? 30 : 0);
+      roundedRect(g, pad, y + 2, 8, h - 8, 4);
+      g.fillStyle = C.gold;
+      g.fill();
+      g.fillStyle = C.teal;
+      g.font = font(800, 25);
+      g.fillText(r.title, pad + 28, y);
+      g.fillStyle = C.ink;
+      g.font = font(600, size);
+      r.lines.forEach((line, i) => g.fillText(line, pad + 28, y + 36 + i * size * 1.3));
+      if (r.note) {
+        g.fillStyle = C.ink3;
+        fitFont(g, r.note, 500, 23, maxW);
+        g.fillText(r.note, pad + 28, y + 38 + r.lines.length * size * 1.3);
+      }
+      y += h + gap;
+    });
+  }
+
+  function drawTabs(p) {
+    for (const t of TABS) {
+      const { el, cv } = p.tabs[t.page];
+      const g = cv.getContext("2d");
+      const on = state.page === t.page;
+      g.clearRect(0, 0, cv.width, cv.height);
+      roundedRect(g, 2, 2, cv.width - 4, cv.height - 4, 20);
+      g.fillStyle = on ? C.teal : C.paper2;
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = on ? C.teal : C.line;
+      g.stroke();
+      g.fillStyle = on ? "#ffffff" : C.ink2;
+      g.font = font(800, 30);
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(t.label, cv.width / 2, cv.height / 2 + 1);
+      refresh(el);
+    }
+  }
+
   function renderPanel(p) {
+    drawTabs(p);
     renderPhoto(p);
     drawInfo(p);
     for (const b of BUTTONS) drawButton(p, b.key);
@@ -927,6 +1038,7 @@
     if (state.active === id) return;
     state.active = id;
     state.photo = 0;
+    state.page = "info";
     state.collapsed = {};
     loadNarration(id);
     panelsFor(id).forEach((p) => (p.scroll = 0));
@@ -948,6 +1060,7 @@
     const now = performance.now();
     const quickReturn = state.tracked === null && now - p.lostAt < 1200;
     state.tracked = id;
+    p.steady.reset(quickReturn);
     setLive(p, true);
     p.fx.emit("fx-in", null, false);
 
@@ -963,6 +1076,22 @@
     else expandPanel(p, !quickReturn); // don't replay the intro on a brief tracking flicker
     updateStatus();
   }
+
+  // Replace MindAR's raw pose with the stabilised one before every rendered frame.
+  // MindAR assigns a new Matrix4 per camera update, so a changed object means new data.
+  AFRAME.registerComponent("steady-anchors", {
+    tick(time, dt) {
+      for (const p of panels) {
+        const o = p.target.object3D;
+        if (!o.visible) continue;
+        if (o.matrix !== p.steadyMatrix) p.steady.sample(o.matrix.elements, performance.now() / 1000);
+        if (!p.steady.step(dt / 1000, p.steadyMatrix.elements)) continue;
+        o.matrix = p.steadyMatrix;
+        o.matrixWorldNeedsUpdate = true;
+      }
+    },
+  });
+  els.scene.setAttribute("steady-anchors", "");
 
   function onTargetLost(p) {
     p.lostAt = performance.now();
@@ -1087,6 +1216,12 @@
         loadNarration(p.id);
         narrator.toggle();
         break;
+      case "tab-info":
+      case "tab-fact":
+        sfx.click();
+        state.page = action.slice(4);
+        panelsFor(p.id).forEach(renderPanel);
+        break;
       case "read":
         sfx.click();
         openCard(p.id, "reader");
@@ -1135,7 +1270,7 @@
       if (!press || e.pointerId !== press.id) return;
       const dy = e.clientY - press.y;
       if (Math.hypot(e.clientX - press.x, dy) > 8) press.moved = true;
-      if (press.action === "text" && press.moved) {
+      if (press.action === "text" && press.moved && state.page === "info") {
         press.p.scroll = clamp(press.scroll0 - dy * press.ratio, 0, maxScroll(press.p));
         drawInfo(press.p);
       }
@@ -1155,7 +1290,7 @@
       (e) => {
         if (state.mode !== "scanning" || state.card || state.zoomOpen) return;
         const hit = pick(e);
-        if (!hit || hit.action !== "text") return;
+        if (!hit || hit.action !== "text" || state.page !== "info") return;
         e.preventDefault();
         hit.p.scroll = clamp(hit.p.scroll + e.deltaY, 0, maxScroll(hit.p));
         drawInfo(hit.p);
@@ -1326,6 +1461,9 @@
     const { chunks, paras } = prep(c);
     els.cardText.innerHTML = paras
       .map((para) => `<p>${para.map((k) => `<span data-chunk="${k}">${esc(chunks[k])} </span>`).join("")}</p>`)
+      .join("");
+    els.cardTrivia.innerHTML = triviaRows(c)
+      .map(([title, text, note]) => `<dt>${esc(title)}</dt><dd>${esc(text)}${note ? `<small>${esc(note)}</small>` : ""}</dd>`)
       .join("");
     loadNarration(c.id);
     els.cardBody.scrollTop = 0;
