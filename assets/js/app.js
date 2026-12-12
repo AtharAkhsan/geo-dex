@@ -335,6 +335,19 @@
     line: "#e7dfd4",
   };
 
+  // Dark glass for the AR panel: the display case stays visible through the background
+  // while text, photo and buttons are solid. Lower GLASS_OPACITY = more see-through.
+  const GLASS_OPACITY = 0.55;
+  const G = {
+    bg: `rgba(14, 10, 9, ${GLASS_OPACITY})`,
+    chip: "rgba(255, 255, 255, 0.1)",
+    line: "rgba(255, 255, 255, 0.2)",
+    text: "#ffffff",
+    text2: "#f1ebe3",
+    text3: "#cfc5ba",
+    accent: "#5eead4",
+  };
+
   function makeCanvas(w, h) {
     const cv = document.createElement("canvas");
     cv.width = w;
@@ -502,6 +515,8 @@
     const captionY = -P.photoH / 2 + 0.02 + P.captionH / 2;
     let x = -W / 2;
     const gap = (W - BUTTONS.reduce((s, b) => s + b.w, 0)) / (BUTTONS.length - 1);
+    const edge = (ex, ey, ew, eh) =>
+      `<a-box width="${ew}" height="${eh}" depth="0.036" position="${ex} ${ey} 0" material="shader: flat; color: #d4a73a"></a-box>`;
     const px = W / INFO.W; // panel units per texture pixel
     const tabs = TABS.map(
       (t) => `<a-plane class="ar-tab clickable" data-action="tab-${t.page}" width="${t.w * px}" height="${TAB.h * px}"
@@ -522,8 +537,10 @@
 
           <a-entity class="part part-photo" position="0 ${P.photoY} 0.07" rotation="-5 0 0"
             animation__in="property: scale; from: 1 0.02 1; to: 1 1 1; dur: 460; easing: easeOutCubic; startEvents: panel-in">
-            <a-box width="${W + 0.014}" height="${P.photoH + 0.014}" depth="0.03" position="0 0 -0.006" material="shader: flat; color: #d4a73a"></a-box>
-            <a-box width="${W}" height="${P.photoH}" depth="0.036" material="shader: flat; color: #15100d"></a-box>
+            ${edge(0, P.photoH / 2, W + 0.01, 0.01)}${edge(0, -P.photoH / 2, W + 0.01, 0.01)}
+            ${edge(-W / 2, 0, 0.01, P.photoH)}${edge(W / 2, 0, 0.01, P.photoH)}
+            <a-plane width="${W}" height="${P.photoH}"
+              material="shader: flat; color: #0e0a09; transparent: true; opacity: ${GLASS_OPACITY}; depthWrite: false"></a-plane>
             <a-plane class="ar-photo clickable" data-action="zoom" width="${W - 0.04}" height="${areaH}" position="0 ${areaY} 0.0185"
               material="shader: flat; color: #ffffff"></a-plane>
             <a-plane class="ar-caption" width="${W - 0.04}" height="${P.captionH}" position="0 ${captionY} 0.019"></a-plane>
@@ -535,7 +552,6 @@
 
           <a-entity class="part part-info" position="0 ${P.infoY} 0.045"
             animation__in="property: scale; from: 1 0.02 1; to: 1 1 1; dur: 460; delay: 130; easing: easeOutCubic; startEvents: panel-in">
-            <a-box width="${W - 0.05}" height="${P.infoH - 0.05}" depth="0.028" position="0 0 -0.002" material="shader: flat; color: #b9ab99"></a-box>
             <a-plane class="ar-info clickable" data-action="text" width="${W}" height="${P.infoH}" position="0 0 0.013"></a-plane>
             ${tabs}
             <a-entity class="gem" position="${W / 2 - 0.12} ${P.infoH / 2 - 0.1} 0.13"
@@ -669,8 +685,6 @@
     const cv = p.captionCv;
     const g = cv.getContext("2d");
     g.clearRect(0, 0, cv.width, cv.height);
-    g.fillStyle = "rgba(12, 9, 8, 0.92)";
-    g.fillRect(0, 0, cv.width, cv.height);
     g.textBaseline = "middle";
     g.textAlign = "left";
     g.fillStyle = C.goldSoft;
@@ -745,28 +759,33 @@
 
     g.clearRect(0, 0, W, H);
     roundedRect(g, 4, 4, W - 8, H - 8, 40);
-    g.fillStyle = C.paper;
+    g.fillStyle = G.bg;
     g.fill();
     g.lineWidth = 4;
     g.strokeStyle = "rgba(212, 167, 58, 0.65)";
     g.stroke();
 
+    // Soft shadow keeps text readable when something bright is behind the glass.
+    g.shadowColor = "rgba(0, 0, 0, 0.85)";
+    g.shadowBlur = 7;
+
     // Header (the 3D crystal floats over the right side).
     g.textAlign = "left";
     g.textBaseline = "alphabetic";
-    g.fillStyle = C.teal;
+    g.fillStyle = G.accent;
     g.font = font(800, 27);
     g.fillText(`NO. ${c.no} · ${c.category.toUpperCase()}`, pad, 62);
-    g.fillStyle = C.ink;
+    g.fillStyle = G.text;
     fitFont(g, c.name, 800, 64, W - pad * 2 - 170);
     g.fillText(c.name, pad, 126);
-    g.fillStyle = C.ink3;
+    g.fillStyle = G.text3;
     g.font = font(500, 30);
     g.fillText(c.alias, pad, 168);
 
     if (state.page === "fact") {
       drawTrivia(g, c);
       p.drawn.reading = state.narratorFor === p.id ? narrator.chunk : -1;
+      g.shadowBlur = 0;
       refresh(p.info);
       return;
     }
@@ -778,15 +797,15 @@
       const x = pad + (i % 2) * (fw + 16);
       const y = 264 + Math.floor(i / 2) * (fh + 10);
       roundedRect(g, x, y, fw, fh, 16);
-      g.fillStyle = C.paper2;
+      g.fillStyle = G.chip;
       g.fill();
-      g.strokeStyle = C.line;
+      g.strokeStyle = G.line;
       g.lineWidth = 2;
       g.stroke();
-      g.fillStyle = C.ink3;
+      g.fillStyle = G.text3;
       g.font = font(700, 19);
       g.fillText(k.toUpperCase(), x + 16, y + 27);
-      g.fillStyle = C.ink;
+      g.fillStyle = G.text;
       fitFont(g, v, 700, 27, fw - 32);
       g.fillText(v, x + 16, y + 58);
     });
@@ -794,6 +813,20 @@
     // Scrollable description with the narrated sentence highlighted.
     const top = INFO.textTop;
     const bottom = INFO.textBottom;
+    const max = maxScroll(p);
+    // Lines fade out at the edges through the text colour itself, since there is no
+    // opaque background to paint a fade onto.
+    const fading = (rgb) => {
+      const grad = g.createLinearGradient(0, top, 0, bottom);
+      const at = (px, alpha) => grad.addColorStop(px / (bottom - top), `rgba(${rgb}, ${alpha})`);
+      at(0, p.scroll > 2 ? 0 : 1);
+      at(46, 1);
+      at(bottom - top - 44, 1);
+      at(bottom - top, p.scroll < max - 2 ? 0 : 1);
+      return grad;
+    };
+    const bright = fading("255, 255, 255");
+    const soft = fading("241, 235, 227");
     g.save();
     g.beginPath();
     g.rect(pad - 12, top, W - pad * 2 + 24, bottom - top);
@@ -809,38 +842,28 @@
           const a = hl[0];
           const b = hl[hl.length - 1];
           roundedRect(g, pad + a.x - 7, y - INFO.lh / 2 + 4, b.x + b.w - a.x + 14, INFO.lh - 8, 8);
-          g.fillStyle = "rgba(20, 184, 166, 0.2)";
+          g.fillStyle = "rgba(20, 184, 166, 0.38)";
           g.fill();
         }
       }
       g.font = font(500, INFO.size);
       for (const w of line.words) {
-        g.fillStyle = reading > 0 && w.chunk === reading ? C.ink : C.ink2;
+        g.fillStyle = reading > 0 && w.chunk === reading ? bright : soft;
         g.fillText(w.text, pad + w.x, y);
       }
     }
     g.restore();
 
-    // Fades and scroll affordances.
-    const fade = (y0, y1, from, to) => {
-      const grad = g.createLinearGradient(0, y0, 0, y1);
-      grad.addColorStop(0, from);
-      grad.addColorStop(1, to);
-      g.fillStyle = grad;
-      g.fillRect(pad - 12, y0, W - pad * 2 + 24, y1 - y0);
-    };
-    const max = maxScroll(p);
-    if (p.scroll > 2) fade(top, top + 46, "rgba(251,248,243,1)", "rgba(251,248,243,0)");
-    if (p.scroll < max - 2) fade(bottom - 44, bottom, "rgba(251,248,243,0)", "rgba(251,248,243,1)");
+    // Scroll affordances.
     if (max > 0) {
       const trackH = bottom - top - 10;
       const thumbH = Math.max(40, (trackH * textViewH()) / (textViewH() + max));
       const thumbY = top + 5 + (trackH - thumbH) * (p.scroll / max);
       roundedRect(g, W - pad + 18, top + 5, 8, trackH, 4);
-      g.fillStyle = C.line;
+      g.fillStyle = G.line;
       g.fill();
       roundedRect(g, W - pad + 18, thumbY, 8, thumbH, 4);
-      g.fillStyle = "#b7aa9b";
+      g.fillStyle = "rgba(255, 255, 255, 0.65)";
       g.fill();
       if (p.scroll < 4) {
         const hint = "Geser teks ke atas untuk membaca";
@@ -854,6 +877,7 @@
         g.fillText(hint, W / 2, bottom - 24);
       }
     }
+    g.shadowBlur = 0;
     p.drawn.reading = reading;
     refresh(p.info);
   }
@@ -963,14 +987,14 @@
       roundedRect(g, pad, y + 2, 8, h - 8, 4);
       g.fillStyle = C.gold;
       g.fill();
-      g.fillStyle = C.teal;
+      g.fillStyle = G.accent;
       g.font = font(800, 25);
       g.fillText(r.title, pad + 28, y);
-      g.fillStyle = C.ink;
+      g.fillStyle = G.text;
       g.font = font(600, size);
       r.lines.forEach((line, i) => g.fillText(line, pad + 28, y + 36 + i * size * 1.3));
       if (r.note) {
-        g.fillStyle = C.ink3;
+        g.fillStyle = G.text3;
         fitFont(g, r.note, 500, 23, maxW);
         g.fillText(r.note, pad + 28, y + 38 + r.lines.length * size * 1.3);
       }
@@ -985,12 +1009,12 @@
       const on = state.page === t.page;
       g.clearRect(0, 0, cv.width, cv.height);
       roundedRect(g, 2, 2, cv.width - 4, cv.height - 4, 20);
-      g.fillStyle = on ? C.teal : C.paper2;
+      g.fillStyle = on ? C.teal : G.chip;
       g.fill();
       g.lineWidth = 2;
-      g.strokeStyle = on ? C.teal : C.line;
+      g.strokeStyle = on ? C.teal : G.line;
       g.stroke();
-      g.fillStyle = on ? "#ffffff" : C.ink2;
+      g.fillStyle = on ? "#ffffff" : G.text2;
       g.font = font(800, 30);
       g.textAlign = "center";
       g.textBaseline = "middle";
