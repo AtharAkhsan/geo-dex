@@ -701,6 +701,61 @@ body.is-tracking .reticle {
   font-weight: 700;
 }
 
+/* ---------- Camera Zoom (HUD) ---------- */
+
+.cam-zoom {
+  position: absolute;
+  right: 14px;
+  bottom: calc(14px + var(--safe-b));
+  display: inline-flex;
+  align-items: center;
+  height: 46px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: auto;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+body.has-card .cam-zoom {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+}
+
+.cam-zoom__btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
+  transition: opacity 0.15s ease, transform 0.12s ease;
+}
+
+.cam-zoom__btn:active:not(:disabled) {
+  transform: scale(0.88);
+}
+
+.cam-zoom__btn:disabled {
+  opacity: 0.35;
+}
+
+.cam-zoom__level {
+  min-width: 50px;
+  height: 100%;
+  padding: 0 2px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold-soft);
+}
+
 /* ---------- Info card (RS-03 / RS-04) ---------- */
 
 .card {

@@ -22,6 +22,10 @@
     statusPill: $("status-pill"),
     statusText: $("status-text"),
     exitBtn: $("exit-btn"),
+    camZoom: $("cam-zoom"),
+    camZoomOut: $("cam-zoom-out"),
+    camZoomIn: $("cam-zoom-in"),
+    camZoomLevel: $("cam-zoom-level"),
     loading: $("loading"),
     card: $("card"),
     cardEyebrow: $("card-eyebrow"),
@@ -1173,7 +1177,8 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * Touch interaction with the 3D panel (tap buttons, drag to scroll)
+   * Touch interaction with the 3D panel (tap buttons, drag to scroll,
+   * two-finger pinch to zoom camera)
    * ------------------------------------------------------------------ */
 
   const ray = { caster: null, ndc: null };
@@ -1271,13 +1276,31 @@
     const canvas = els.scene.canvas;
     ray.caster = new THREE.Raycaster();
     ray.ndc = new THREE.Vector2();
+    const touches = new Map();
+    let pinch = null;
 
     canvas.addEventListener("pointerdown", (e) => {
       if (state.mode !== "scanning" || state.card || state.zoomOpen) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {}
+
+      // Jika 2 jari menyentuh layar, alihkan ke pinch-to-zoom kamera
+      if (touches.size >= 2 && camZoom.active) {
+        press = null;
+        const [a, b] = [...touches.values()];
+        pinch = {
+          dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+          zoom: camZoom.value,
+        };
+        e.preventDefault();
+        return;
+      }
+
       const hit = pick(e);
       if (!hit) return;
       e.preventDefault();
-      canvas.setPointerCapture(e.pointerId);
       if (hit.action !== "text") hit.el.emit("press", null, false);
       press = {
         id: e.pointerId,
@@ -1291,6 +1314,15 @@
     });
 
     canvas.addEventListener("pointermove", (e) => {
+      if (touches.has(e.pointerId)) {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (pinch && touches.size >= 2) {
+        const [a, b] = [...touches.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        camZoom.set(pinch.zoom * (dist / pinch.dist));
+        return;
+      }
       if (!press || e.pointerId !== press.id) return;
       const dy = e.clientY - press.y;
       if (Math.hypot(e.clientX - press.x, dy) > 8) press.moved = true;
@@ -1301,6 +1333,8 @@
     });
 
     const end = (e) => {
+      touches.delete(e.pointerId);
+      if (touches.size < 2) pinch = null;
       if (!press || e.pointerId !== press.id) return;
       const done = press;
       press = null;
@@ -1340,6 +1374,133 @@
       }
     }
   });
+
+  /* ------------------------------------------------------------------ *
+   * Camera zoom (hardware MediaStreamTrack zoom + CSS fallback)
+   * ------------------------------------------------------------------ */
+
+  const camZoom = (() => {
+    const arContainer = $("ar-container");
+    let track = null;
+    let mode = "none"; // "hardware" | "digital" | "none"
+    let min = 1;
+    let max = 4;
+    let step = 0.1;
+    let value = 1;
+    let applying = false;
+    let pending = null;
+    let lastApplied = 1;
+
+    function snap(v) {
+      const c = clamp(v, min, max);
+      if (mode === "hardware" && step > 0) {
+        const s = min + Math.round((c - min) / step) * step;
+        return clamp(Number(s.toFixed(3)), min, max);
+      }
+      return Number(c.toFixed(2));
+    }
+
+    function renderUI() {
+      const base = clamp(1, min, max);
+      els.camZoomLevel.textContent = `${value.toFixed(1)}x`;
+      els.camZoomOut.disabled = value <= min + 0.001;
+      els.camZoomIn.disabled = value >= max - 0.001;
+      els.camZoomLevel.title =
+        Math.abs(value - base) > 0.05 ? "Ketuk untuk reset ke 1.0x" : "Ketuk untuk zoom 2.0x";
+    }
+
+    function pushHardware(v) {
+      if (!track) return;
+      if (applying) {
+        pending = v;
+        return;
+      }
+      applying = true;
+      lastApplied = v;
+      track
+        .applyConstraints({ advanced: [{ zoom: v }] })
+        .catch((err) => console.warn("Gagal mengatur hardware zoom kamera:", err))
+        .finally(() => {
+          applying = false;
+          if (pending !== null) {
+            const next = pending;
+            pending = null;
+            if (Math.abs(next - lastApplied) > 0.001) pushHardware(next);
+          }
+        });
+    }
+
+    function apply(v) {
+      value = snap(v);
+      if (mode === "hardware") {
+        pushHardware(value);
+      } else if (mode === "digital") {
+        arContainer.style.transformOrigin = "center center";
+        arContainer.style.transform = value > 1.001 ? `scale(${value})` : "";
+      }
+      renderUI();
+    }
+
+    return {
+      get value() {
+        return value;
+      },
+      get active() {
+        return mode !== "none";
+      },
+      init(video) {
+        track = video && video.srcObject ? video.srcObject.getVideoTracks()[0] || null : null;
+        const caps = track && typeof track.getCapabilities === "function" ? track.getCapabilities() : null;
+        if (caps && caps.zoom && caps.zoom.max > caps.zoom.min) {
+          mode = "hardware";
+          min = caps.zoom.min || 1;
+          max = Math.min(caps.zoom.max, 4); // dibatasi maks 4x agar tracking tetap stabil
+          step = caps.zoom.step || 0.1;
+          const settings = typeof track.getSettings === "function" ? track.getSettings() : {};
+          value = snap(settings.zoom || min);
+          arContainer.style.transform = "";
+        } else {
+          mode = "digital";
+          min = 1;
+          max = 3;
+          step = 0.1;
+          value = 1;
+          arContainer.style.transform = "";
+        }
+        applying = false;
+        pending = null;
+        lastApplied = value;
+        els.camZoom.hidden = false;
+        els.camZoom.dataset.mode = mode;
+        renderUI();
+      },
+      set(v) {
+        if (mode === "none") return;
+        apply(v);
+      },
+      stepBy(delta) {
+        if (mode === "none") return;
+        apply(value + delta);
+      },
+      togglePreset() {
+        if (mode === "none") return;
+        const base = clamp(1, min, max);
+        apply(Math.abs(value - base) > 0.05 ? base : Math.min(2, max));
+      },
+      reset() {
+        if (mode === "hardware" && track && track.readyState === "live") {
+          track.applyConstraints({ advanced: [{ zoom: clamp(1, min, max) }] }).catch(() => {});
+        }
+        arContainer.style.transform = "";
+        track = null;
+        mode = "none";
+        value = 1;
+        applying = false;
+        pending = null;
+        els.camZoom.hidden = true;
+      },
+    };
+  })();
 
   /* ------------------------------------------------------------------ *
    * Start / stop AR (RS-01 → RS-02, KF-12)
@@ -1419,8 +1580,9 @@
       stopAR();
       return;
     }
+    const v = arSystem().video;
+    camZoom.init(v);
     if (HD) {
-      const v = arSystem().video;
       $("reticle-note").textContent = `Mode HD · kamera ${v.videoWidth}×${v.videoHeight}`;
     }
     setMode("scanning");
@@ -1444,6 +1606,7 @@
   }
 
   function stopAR() {
+    camZoom.reset();
     try {
       arSystem().stop();
     } catch (err) {
@@ -1781,6 +1944,18 @@
 
   els.startBtn.addEventListener("click", startAR);
   els.exitBtn.addEventListener("click", exitAR);
+  els.camZoomOut.addEventListener("click", () => {
+    sfx.click();
+    camZoom.stepBy(-0.5);
+  });
+  els.camZoomIn.addEventListener("click", () => {
+    sfx.click();
+    camZoom.stepBy(0.5);
+  });
+  els.camZoomLevel.addEventListener("click", () => {
+    sfx.click();
+    camZoom.togglePreset();
+  });
   els.scene.addEventListener("arReady", onArReady);
   els.scene.addEventListener("arError", onArError);
 
